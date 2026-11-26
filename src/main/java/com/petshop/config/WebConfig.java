@@ -15,7 +15,10 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(new LoginInterceptor())
                 .addPathPatterns("/**")
                 .excludePathPatterns("/login", "/error", "/favicon.ico", "/favicon.svg",
-                        "/css/**", "/js/**", "/vendor/**", "/images/**");
+                        "/css/**", "/js/**", "/vendor/**", "/images/**",
+                        // 门店授权外网回跳（演示环境）：浏览器从绒宠社跳回来，会话未必还在；
+                        // 安全性由 state 匹配 + 授权码 60 秒一次性保证，等价于本机回跳
+                        com.petshop.module.petstore.PetStoreAuthorizeListener.CALLBACK_PATH);
 
         registry.addInterceptor(new AdminInterceptor())
                 .addPathPatterns(

@@ -16,6 +16,10 @@ app:
     # {authorize-page-url}/pet-store/authorize。留空时只能用「粘贴一次性授权码」路径
     authorize-page-url: ""
     authorize-callback-port: 8123   # 本机回跳监听起始端口（被占时顺延，与收银端口 8080 无关）
+    # 外网回调地址（带协议、不带路径），**只给演示环境用**：单店跑在服务器上时，浏览器回跳
+    # 127.0.0.1 会落到浏览器自己的机器，收不到。正式门店（单店装在店内电脑上）保持留空。
+    # 填了它就不再开本机端口，回调由 {本地址}/pet-store/callback 接（反向代理到单店）。
+    authorize-callback-base-url: ""  # 例：https://store.example.com
     connect-timeout-ms: 3000
     read-timeout-ms: 5000
     max-attempts: 2       # 只对「服务不可达」重试，凭证无效不重试

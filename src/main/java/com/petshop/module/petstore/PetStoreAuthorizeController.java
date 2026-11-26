@@ -4,6 +4,8 @@ import com.petshop.common.SessionUser;
 import com.petshop.module.audit.AuditService;
 import com.petshop.module.petstore.PetStoreApiClient.ExchangeOutcome;
 import com.petshop.module.petstore.qr.QrSvg;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -160,9 +162,26 @@ public class PetStoreAuthorizeController {
             view.setQrDataUri(QrSvg.toDataUri(view.getQrContent(), 4, 4));
             view.setCallbackHint(redirectUri == null
                     ? "本机回调端口不可用，请用手机扫码授权后把页面上的一次性授权码粘贴回来"
-                    : "浏览器授权完成后会自动跳回本机（" + redirectUri + "）并完成连接，不需要手工复制授权码");
+                    : "浏览器授权完成后会自动跳回（" + redirectUri + "）并完成连接，不需要手工复制授权码");
         }
         return view;
+    }
+
+    /**
+     * 外网回调：只有配置了 {@code app.pet-store-api.authorize-callback-base-url}（演示环境）才会被访问到。
+     *
+     * <p>正式门店走本机回跳（{@link PetStoreAuthorizeListener}），不经过这里。这条路**不要求登录**——
+     * 回跳发生在浏览器里，会话未必还在；安全靠「state 只在发起人与单店之间传递」和「授权码 60 秒一次性」，
+     * 和本机回跳等价。</p>
+     */
+    @GetMapping(PetStoreAuthorizeListener.CALLBACK_PATH)
+    public ResponseEntity<String> callback(@RequestParam(required = false) String state,
+                                           @RequestParam(required = false) String code,
+                                           @RequestParam(required = false) String error) {
+        PetStoreAuthorizeListener.CallbackResult result = authorizeService.onCallback(state, code, error);
+        return ResponseEntity.status(result.getHttpStatus())
+                .contentType(MediaType.TEXT_HTML)
+                .body(result.toHtml());
     }
 
     private static long operatorId(HttpServletRequest request) {

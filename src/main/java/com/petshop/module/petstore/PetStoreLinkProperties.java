@@ -24,6 +24,14 @@ public class PetStoreLinkProperties {
     private String authorizePageUrl = "";
     /** 本机回跳监听的起始端口（端口被占时顺延最多 10 个） */
     private int authorizeCallbackPort = 8123;
+    /**
+     * 外网回调地址（不带路径），如 <b>仅用于演示环境</b>：单店不是跑在店里的电脑上、而是跑在服务器上时，
+     * 浏览器回跳 {@code 127.0.0.1} 会落到浏览器所在的那台机器，本机回跳必然失败。
+     *
+     * <p>填了它就改走 {@code {本地址}/pet-store/callback}（由反向代理转到单店自己的 Controller），
+     * 不再在本机开端口；留空 = 本机回跳（正式门店的形态，见 ADR-0016）。</p>
+     */
+    private String authorizeCallbackBaseUrl = "";
     /** 建连超时（毫秒）：店内网络到公网，3 秒足够，再久只会让管理员以为页面卡死 */
     private int connectTimeoutMs = 3000;
     /** 读取超时（毫秒） */
@@ -57,6 +65,18 @@ public class PetStoreLinkProperties {
         }
         return url + PetStoreAuthorizeService.AUTHORIZE_PAGE_PATH;
     }
+
+    /** 外网回调地址去掉末尾斜杠；为空表示走本机回跳 */
+    public String normalizedAuthorizeCallbackBaseUrl() {
+        String url = authorizeCallbackBaseUrl == null ? "" : authorizeCallbackBaseUrl.trim();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        return url;
+    }
+
+    public String getAuthorizeCallbackBaseUrl() { return authorizeCallbackBaseUrl; }
+    public void setAuthorizeCallbackBaseUrl(String v) { this.authorizeCallbackBaseUrl = v; }
 
     public boolean isAuthorizeConfigured() {
         return !authorizePageUrl().isEmpty();

@@ -111,7 +111,13 @@ public class PetStoreAuthorizeService {
     public AuthorizeStart start(long operatorId) {
         cancelCurrent(); // 上一次没走完的，直接作废
         String token = UUID.randomUUID().toString().replace("-", "");
-        String redirectUri = listener.start();
+        // 演示环境（单店跑在服务器上）用外网回调，正式门店用本机回跳；两者只能选一个，见 ADR-0016
+        String redirectUri = externalCallbackUri();
+        if (redirectUri == null) {
+            redirectUri = listener.start();
+        } else {
+            listener.stop();
+        }
         PetStoreAuthorizeSession session = new PetStoreAuthorizeSession(token, redirectUri, operatorId);
         sessions.put(token, session);
         currentToken = token;
@@ -126,6 +132,20 @@ public class PetStoreAuthorizeService {
         result.localCallback = redirectUri != null;
         log.info("发起门店授权：本地回调={}，授权页={}", redirectUri, scanUrl);
         return result;
+    }
+
+    /**
+     * 外网回调地址：配了 {@code authorize-callback-base-url} 才返回，否则 null（由本机回跳接管）。
+     *
+     * <p>只给演示环境用——单店跑在服务器上时，浏览器回跳 127.0.0.1 会落到浏览器自己的机器，
+     * 必然收不到。填了它，回调由 {@code /pet-store/callback} 这个 Controller 接，走反向代理。</p>
+     */
+    String externalCallbackUri() {
+        String base = properties.normalizedAuthorizeCallbackBaseUrl();
+        if (base.isEmpty()) {
+            return null;
+        }
+        return base + PetStoreAuthorizeListener.CALLBACK_PATH;
     }
 
     /** 授权页地址；{@code redirectUri} 为空表示走扫码路径（授权页只展示授权码，不回跳） */

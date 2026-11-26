@@ -59,6 +59,15 @@ public class PetStoreAuthorizeListener implements DisposableBean {
             this.title = title;
             this.detail = detail;
         }
+
+        /** 渲染成给浏览器看的结果页（本机监听与外网回调用同一份样式） */
+        public String toHtml() {
+            return page(title, detail);
+        }
+
+        public int getHttpStatus() { return httpStatus; }
+        public String getTitle() { return title; }
+        public String getDetail() { return detail; }
     }
 
     private final PetStoreLinkProperties properties;
