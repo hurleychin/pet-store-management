@@ -120,7 +120,7 @@ public class ServiceItemRetireMigrationSqlTest {
         props.setDataDir(parent);
         DataInitializer initializer = new DataInitializer(null, props, null, jdbc,
                 new TransactionTemplate(new DataSourceTransactionManager(
-                        new SingleConnectionDataSource(conn, true))));
+                        new SingleConnectionDataSource(conn, true))), null);
         initializer.migrateV14();
     }
 

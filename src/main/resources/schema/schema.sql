@@ -753,3 +753,27 @@ CREATE TABLE IF NOT EXISTS member_group (
   discount_rate INTEGER NOT NULL DEFAULT 10     -- 折扣率，十分位整数：10=全额（不打折），9=9折，85=8.5折
 );
 INSERT OR IGNORE INTO member_group(id, name, discount_rate) VALUES (1, '散客组', 10);
+
+
+-- ============================================================================
+-- 39. store_config 绒宠社关联参数（v1.5，ADR-0016）
+--     不新增表：凭证与关联状态都塞进已有的 store_config 键值对，随 data/ 一起备份与换机。
+--     本段只登记默认值（未关联）；真正写入由「系统设置 → 绒宠社关联」页面完成。
+--     键一览：
+--       petstore_app_key       应用标识（页面回显）
+--       petstore_app_secret    应用密钥（HMAC 签名用，页面只显示掩码，绝不回显明文）
+--       petstore_link_state    关联状态：UNLINKED / CONNECTED / INVALID / UNREACHABLE
+--       petstore_store_name    已连接的门店名（绒宠社握手返回）
+--       petstore_store_org_id  门店机构编号
+--       petstore_tenant_name   租户名
+--       petstore_last_check_at 上次连接检查时间 'yyyy-MM-dd HH:mm'
+--       petstore_last_detail   上次连接检查的一句话原因
+-- ============================================================================
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_key', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_secret', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_link_state', 'UNLINKED');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_name', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_org_id', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_tenant_name', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '');

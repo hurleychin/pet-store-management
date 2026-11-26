@@ -28,14 +28,17 @@ public class DataInitializer implements ApplicationRunner {
     private final BackupService backupService;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
+    private final com.petshop.module.petstore.PetStoreLinkService petStoreLinkService;
 
     public DataInitializer(UserService userService, AppProps props,
-                           BackupService backupService, JdbcTemplate jdbc, TransactionTemplate tx) {
+                           BackupService backupService, JdbcTemplate jdbc, TransactionTemplate tx,
+                           com.petshop.module.petstore.PetStoreLinkService petStoreLinkService) {
         this.userService = userService;
         this.props = props;
         this.backupService = backupService;
         this.jdbc = jdbc;
         this.tx = tx;
+        this.petStoreLinkService = petStoreLinkService;
     }
 
     @Override
@@ -49,9 +52,14 @@ public class DataInitializer implements ApplicationRunner {
         migrateV12();
         migrateV13();
         migrateV14();
+        migrateV15();
         if (props.isSampleData()) {
             seedSampleData();
         }
+
+        // 启动时静默握手一次（仅当本地已有凭证）：把「已被绒宠社撤销」同步成本地「凭证无效」。
+        // 失败只写日志与状态，不抛异常、不阻塞启动——绒宠社不可达时登录与收银跟往常一样。
+        petStoreLinkService.verifyOnStartupQuietly();
 
         log.info("============================================================");
         log.info("  宠物店管理系统启动完成");
@@ -238,6 +246,26 @@ public class DataInitializer implements ApplicationRunner {
                 log.warn("v1.4 迁移重试（service_item 已被其他进程删除）：{}", e.getMessage());
             }
         }
+    }
+
+    /**
+     * v1.5 迁移：绒宠社关联（ADR-0016，ticket #27）。
+     *
+     * <p>不建新表：凭证与关联状态都写进已有的 {@code store_config} 键值对，这里只幂等地补齐默认值——
+     * 老库升级后页面的「绒宠社关联」直接可用，新库则由 schema.sql 建出同样的默认值。
+     * 只 INSERT OR IGNORE，**不覆盖**老库里已经存着的凭证（重复启动不会把已关联的门店抹掉）。</p>
+     */
+    void migrateV15() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS schema_version(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_key', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_secret', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_link_state', 'UNLINKED')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_name', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_org_id', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_tenant_name', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '')");
+        registerVersion("v1.5", "绒宠社关联：store_config 补齐凭证与关联状态默认值");
     }
 
     private void registerVersion(String version, String message) {

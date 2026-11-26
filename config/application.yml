@@ -6,3 +6,12 @@ server:
 
 # 门店可自行修改端口：改上面的 port，然后重启程序
 # 数据目录固定在程序目录下的 data/，日志在 logs/
+
+# 绒宠社开放接口（部署环境参数，见 ADR-0016）
+# 换了绒宠社环境（测试/生产）只改这里，不动 data/；留空表示这台机器不连绒宠社。
+app:
+  pet-store-api:
+    base-url: ""          # 例：https://api.example.com（不带结尾斜杠）
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+    max-attempts: 2       # 只对「服务不可达」重试，凭证无效不重试

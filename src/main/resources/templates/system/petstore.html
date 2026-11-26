@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="fragments/head :: head('绒宠社关联')"></head>
+<body>
+<div class="layout">
+  <aside th:replace="fragments/sidebar :: sidebar"></aside>
+  <div class="main">
+    <header th:replace="fragments/header :: header"></header>
+    <div class="content">
+      <div th:replace="fragments/header :: flash"></div>
+      <h1 class="page-title">绒宠社关联</h1>
+
+      <!-- 当前状态：已连接 XX 门店 / 未关联 / 凭证无效 / 服务不可达 -->
+      <div class="card" style="max-width:720px">
+        <div class="card-body">
+          <div class="small muted">当前状态</div>
+          <div style="font-size:20px;font-weight:600;margin-top:4px" id="linkHeadline" th:text="${link.headline}">未关联</div>
+          <div class="small muted mt8" th:if="${link.connected}">
+            <span th:if="${!#strings.isEmpty(link.tenantName)}" th:text="'绒宠社：' + ${link.tenantName}"></span>
+            <span th:if="${!#strings.isEmpty(link.storeOrgId)}" th:text="'　门店机构编号：' + ${link.storeOrgId}"></span>
+          </div>
+          <div class="small muted mt8" th:unless="${link.connected}" th:text="${link.state.hint}"></div>
+          <div class="small muted mt8"
+               th:if="${!#strings.isEmpty(link.lastCheckAt)}"
+               th:text="'上次连接检查：' + ${link.lastCheckAt} + (${#strings.isEmpty(link.lastDetail)} ? '' : '（' + ${link.lastDetail} + '）')"></div>
+          <div class="small muted mt8" th:text="'绒宠社地址：' + (${#strings.isEmpty(link.baseUrl)} ? '未配置（改 config/application.yml 的 app.pet-store-api.base-url）' : ${link.baseUrl})"></div>
+
+          <form method="post" th:action="@{/system/petstore/verify}" class="mt16" th:if="${!#strings.isEmpty(link.appKey)}"
+                onsubmit="this.querySelector('button[type=submit]').disabled=true">
+            <button class="btn" type="submit"><i data-lucide="plug"></i> 测试连接</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 凭证：只显示 appKey 与掩码 -->
+      <div class="card" style="max-width:720px">
+        <div class="card-head"><span>门店凭证</span></div>
+        <div class="card-body">
+          <div class="small muted" th:if="${!#strings.isEmpty(link.appKey)}">
+            appKey：<b th:text="${link.appKeyMasked}"></b>
+            　appSecret：<b th:text="${link.appSecretMasked}"></b>
+          </div>
+          <div class="small muted" th:if="${#strings.isEmpty(link.appKey)}">还没有凭证。可以向绒宠社门店运营索取 appKey / appSecret 后手工填入。</div>
+          <div class="hint mt8">凭证属于门店而不是个人：授权人离职不影响本机继续使用。凭证明文只存在本机数据库里，页面不回显，也不进导出。</div>
+        </div>
+      </div>
+
+      <!-- 手工填写（扫码授权失败时的兜底路径） -->
+      <div class="card" style="max-width:720px">
+        <div class="card-head"><span>手工填写凭证</span></div>
+        <div class="card-body">
+          <form method="post" th:action="@{/system/petstore/credential}" onsubmit="this.querySelector('button[type=submit]').disabled=true">
+            <div class="field full"><label>appKey *</label>
+              <input name="appKey" required autocomplete="off" th:value="${link.appKey}"></div>
+            <div class="field full mt8"><label>appSecret</label>
+              <input name="appSecret" type="password" autocomplete="off"
+                     th:placeholder="${#strings.isEmpty(link.appKey) ? '只在绒宠社生成时显示一次' : '留空表示不修改'}"></div>
+            <div class="hint mt8">保存后会立刻连接绒宠社验证一次，并显示结果。填错只会让本页显示「凭证无效」，不影响登录与收银。</div>
+            <div class="mt16"><button class="btn lg" type="submit">保存并测试连接</button></div>
+          </form>
+        </div>
+      </div>
+
+      <!-- 本地解除 -->
+      <div class="card" style="max-width:720px" th:if="${!#strings.isEmpty(link.appKey)}">
+        <div class="card-head"><span>解除关联</span></div>
+        <div class="card-body">
+          <div class="small muted">在本机解除只清掉本机凭证；要让绒宠社也立即失效，需要运营在绒宠社「门店管理」里撤销关联。</div>
+          <form method="post" th:action="@{/system/petstore/unlink}" class="mt16"
+                onsubmit="return confirm('确定在本机解除与绒宠社门店的关联？')">
+            <button class="btn ghost" type="submit">在本机解除关联</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
