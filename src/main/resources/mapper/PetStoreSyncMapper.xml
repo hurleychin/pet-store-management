@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.petshop.module.petstore.PetStoreSyncMapper">
+
+    <resultMap id="syncMap" type="com.petshop.module.petstore.PetStoreSync">
+        <id property="id" column="id"/>
+        <result property="customerId" column="customer_id"/>
+        <result property="phone" column="phone"/>
+        <result property="name" column="name"/>
+        <result property="status" column="status"
+                javaType="com.petshop.module.petstore.PetStoreSyncStatus"/>
+        <result property="attempts" column="attempts"/>
+        <result property="lastError" column="last_error"/>
+        <result property="memberId" column="member_id"/>
+        <result property="nextRetryAt" column="next_retry_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="cols">
+        id, customer_id, phone, name, status, attempts, last_error, member_id,
+        next_retry_at, created_at, updated_at
+    </sql>
+
+    <insert id="insertPending" useGeneratedKeys="true" keyProperty="id">
+        INSERT OR IGNORE INTO pet_store_sync(
+            customer_id, phone, name, status, attempts, last_error, member_id,
+            next_retry_at, created_at, updated_at)
+        VALUES (#{customerId}, #{phone}, #{name}, 'PENDING', 0, NULL, NULL,
+                NULL, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="findById" resultMap="syncMap">
+        SELECT <include refid="cols"/> FROM pet_store_sync WHERE id = #{id}
+    </select>
+
+    <select id="findLatestByCustomer" resultMap="syncMap">
+        SELECT <include refid="cols"/> FROM pet_store_sync
+        WHERE customer_id = #{customerId}
+        ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="findDue" resultMap="syncMap">
+        SELECT <include refid="cols"/> FROM pet_store_sync
+        WHERE status IN ('PENDING', 'FAILED')
+          AND (next_retry_at IS NULL OR next_retry_at &lt;= #{now})
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countAttention" resultType="long">
+        SELECT COUNT(*) FROM pet_store_sync WHERE status IN ('PENDING', 'FAILED')
+    </select>
+
+    <select id="findAttention" resultMap="syncMap">
+        SELECT <include refid="cols"/> FROM pet_store_sync
+        WHERE status IN ('PENDING', 'FAILED')
+        ORDER BY (status = 'FAILED') DESC, id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="markDone">
+        UPDATE pet_store_sync
+        SET status = 'DONE', member_id = #{memberId}, last_error = NULL,
+            next_retry_at = NULL, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+
+    <update id="markFailed">
+        UPDATE pet_store_sync
+        SET status = 'FAILED', attempts = #{attempts}, last_error = #{error},
+            next_retry_at = #{nextRetryAt}, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+
+    <update id="requeue">
+        UPDATE pet_store_sync
+        SET status = 'PENDING', next_retry_at = NULL, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+
+    <update id="ignore">
+        UPDATE pet_store_sync
+        SET status = 'IGNORED', next_retry_at = NULL, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+
+    <update id="reopen">
+        UPDATE pet_store_sync
+        SET status = 'PENDING', phone = #{phone}, name = #{name}, next_retry_at = NULL, updated_at = #{now}
+        WHERE id = #{id}
+    </update>
+
+</mapper>

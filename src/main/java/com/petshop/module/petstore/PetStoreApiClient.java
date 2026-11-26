@@ -40,8 +40,17 @@ public class PetStoreApiClient {
     /** 兑换凭证路径：用授权页产出的一次性授权码换 appKey/appSecret */
     public static final String TOKEN_EXCHANGE_PATH = "/open-api/pet-store/token-exchange";
 
+    /** 会员建档路径（与绒宠社 /open-api/pet-store/member-assure 对应，ticket #30 已实现） */
+    public static final String MEMBER_ASSURE_PATH = "/open-api/pet-store/member-assure";
+
     /** 凭证无效的错误码：绒宠社说「未关联 / 已撤销 / appKey 无效」（1-013-022-011） */
     public static final int CODE_CREDENTIAL_INVALID = 1_013_022_011;
+
+    /** 会员建档失败：手机号格式不正确（1-013-022-030）——人工改资料，重试同一个号不会变好 */
+    public static final int CODE_MOBILE_INVALID = 1_013_022_030;
+
+    /** 会员建档失败，请稍后重试（1-013-022-031）——服务端异常，可重试 */
+    public static final int CODE_ASSURE_FAILED = 1_013_022_031;
 
     /** 授权码无效或已过期（1-013-022-020）：60 秒到期、或已被别人兑换过。重试同一个码没有意义 */
     public static final int CODE_AUTHORIZE_CODE_INVALID = 1_013_022_020;
@@ -135,6 +144,119 @@ public class PetStoreApiClient {
                 conn.disconnect();
             }
         }
+    }
+
+    /**
+     * 会员建档：按「租户 + 手机号」保证绒宠社存在一个会员（{@code POST /open-api/pet-store/member-assure}）。
+     *
+     * <p>这个接口是幂等的——同一手机号重复调用只会返回同一个会员、{@code created=false}，所以断网补发
+     * 可以放心重放，不需要本地先查一遍「建过没有」（本地也查不到：单店系统不提供绒宠社会员存在性查询）。</p>
+     *
+     * <p>只尝试一次（{@code maxAttempts=1}）：重试交给队列做。队列按退避重排下次尝试时间、绒宠社不可达时
+     * 一直保持待同步，如果这里再套一层同步重试，会让后台线程被一个断网的请求压住好几秒。</p>
+     *
+     * @param credential 本地保存的 appKey / appSecret
+     * @param mobile     手机号（幂等键的一半）
+     * @param name       姓名；仅新建会员时作昵称，已有会员不覆盖。可为空
+     * @return 建档结果，**永远不抛异常**（网络问题也算结果），调用方据此改队列状态
+     */
+    public AssureOutcome memberAssure(PetStoreCredential credential, String mobile, String name) {
+        if (credential == null || credential.isBlank()) {
+            return AssureOutcome.credentialInvalid("本地没有凭证");
+        }
+        if (!properties.isConfigured()) {
+            return AssureOutcome.unreachable("未配置 app.pet-store-api.base-url");
+        }
+        String baseUrl = properties.normalizedBaseUrl();
+        byte[] body;
+        try {
+            java.util.Map<String, String> payload = new java.util.LinkedHashMap<>();
+            payload.put("mobile", mobile == null ? "" : mobile.trim());
+            if (name != null && !name.trim().isEmpty()) {
+                payload.put("name", name.trim());
+            }
+            payload.put("source", "pet-store");
+            body = JSON.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return AssureOutcome.rejected(-1, "请求内容异常：" + e.getMessage());
+        }
+
+        String timestamp = String.valueOf(System.currentTimeMillis());
+        String nonce = UUID.randomUUID().toString();
+        String sign = PetStoreSignature.sign(credential.getAppSecret(), "POST", MEMBER_ASSURE_PATH,
+                timestamp, nonce, body);
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(baseUrl + MEMBER_ASSURE_PATH).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(properties.getConnectTimeoutMs());
+            conn.setReadTimeout(properties.getReadTimeoutMs());
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json;charset=UTF-8");
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("X-AppKey", credential.getAppKey());
+            conn.setRequestProperty("X-Timestamp", timestamp);
+            conn.setRequestProperty("X-Nonce", nonce);
+            conn.setRequestProperty("X-Sign", sign);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body);
+            }
+            int status = conn.getResponseCode();
+            String text = readBody(status >= 400 ? conn.getErrorStream() : conn.getInputStream());
+            return parseAssure(status, text);
+        } catch (SocketTimeoutException e) {
+            return AssureOutcome.unreachable("请求超时（" + baseUrl + "）");
+        } catch (java.io.IOException e) {
+            return AssureOutcome.unreachable("连接失败（" + baseUrl + "）：" + e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("会员建档请求异常", e);
+            return AssureOutcome.unreachable(e.getMessage());
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /**
+     * 解析建档响应：
+     * <ul>
+     *     <li>{@code code=0} → 拿到会员编号与 created；</li>
+     *     <li>{@code 1-013-022-011 / 014} → 凭证无效（撤销或签名不符），需要重新授权；</li>
+     *     <li>{@code 1-013-022-030} → 手机号不合法：人工处理，重试无意义；</li>
+     *     <li>其余非 0、非 JSON、5xx → 服务不可达 / 暂时失败，可重试。</li>
+     * </ul>
+     */
+    private AssureOutcome parseAssure(int status, String body) {
+        JsonNode root = readJson(body);
+        if (root == null) {
+            return AssureOutcome.unreachable("响应不是预期的 JSON（HTTP " + status + "）");
+        }
+        int code = root.path("code").asInt(Integer.MIN_VALUE);
+        String msg = root.path("msg").asText("");
+        if (code == 0) {
+            JsonNode data = root.path("data");
+            Long memberId = data.has("memberId") && !data.get("memberId").isNull()
+                    ? data.get("memberId").asLong() : null;
+            if (memberId == null) {
+                return AssureOutcome.rejected(-1, "绒宠社没有返回会员编号（HTTP " + status + "）");
+            }
+            return AssureOutcome.success(memberId, data.path("created").asBoolean(false));
+        }
+        if (code == Integer.MIN_VALUE) {
+            return AssureOutcome.unreachable("响应缺少错误码（HTTP " + status + "）");
+        }
+        String reason = msg.isEmpty() ? ("HTTP " + status) : msg;
+        if (code == CODE_CREDENTIAL_INVALID || code == 1_013_022_014
+                || (status == HttpURLConnection.HTTP_UNAUTHORIZED && code != CODE_MOBILE_INVALID)) {
+            return AssureOutcome.credentialInvalid(reason);
+        }
+        if (code == CODE_MOBILE_INVALID) {
+            return AssureOutcome.rejected(code, reason);
+        }
+        // 031 与其它未预期的业务错误：都属于「服务端暂时处理不了」，按可重试处理
+        return AssureOutcome.unreachable(reason);
     }
 
     /**
@@ -351,6 +473,75 @@ public class PetStoreApiClient {
 
         public String getAuthorizeUserName() {
             return authorizeUserName;
+        }
+
+        public int getErrorCode() {
+            return errorCode;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+    }
+
+
+    /** 会员建档结果：成功（带会员编号）/ 被拒（手机号不合法等，人工处理）/ 凭证无效 / 服务不可达 */
+    public static final class AssureOutcome {
+
+        private final boolean success;
+        private final Long memberId;
+        private final boolean created;
+        private final boolean credentialInvalid;
+        private final int errorCode;
+        private final String message;
+
+        private AssureOutcome(boolean success, Long memberId, boolean created, boolean credentialInvalid,
+                              int errorCode, String message) {
+            this.success = success;
+            this.memberId = memberId;
+            this.created = created;
+            this.credentialInvalid = credentialInvalid;
+            this.errorCode = errorCode;
+            this.message = message;
+        }
+
+        static AssureOutcome success(Long memberId, boolean created) {
+            return new AssureOutcome(true, memberId, created, false, 0, "");
+        }
+
+        static AssureOutcome rejected(int errorCode, String message) {
+            return new AssureOutcome(false, null, false, false, errorCode, message);
+        }
+
+        static AssureOutcome credentialInvalid(String message) {
+            return new AssureOutcome(false, null, false, true, CODE_CREDENTIAL_INVALID, message);
+        }
+
+        static AssureOutcome unreachable(String message) {
+            return new AssureOutcome(false, null, false, false, -1, message);
+        }
+
+        public boolean isSuccess() {
+            return success;
+        }
+
+        public Long getMemberId() {
+            return memberId;
+        }
+
+        /** true 本次新建；false 命中已有会员（断网补发时常见，**不重复创建**） */
+        public boolean isCreated() {
+            return created;
+        }
+
+        /** 凭证无效（撤销 / 签名不符）：需要重新授权，队列继续留着等重试 */
+        public boolean isCredentialInvalid() {
+            return credentialInvalid;
+        }
+
+        /** 手机号不合法等「重试不会变好」的拒绝：可以直接标同步失败让人处理 */
+        public boolean isPermanentRejection() {
+            return !success && errorCode == CODE_MOBILE_INVALID;
         }
 
         public int getErrorCode() {

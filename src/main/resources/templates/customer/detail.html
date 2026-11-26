@@ -23,6 +23,17 @@
                     th:text="${customer.isActive} ? '正常' : '已停用'"></span>
             </div>
             <div class="small muted" th:if="${customer.remark != null and !customer.remark.isEmpty()}"><i data-lucide="pen-line"></i> <span th:text="${customer.remark}"></span></div>
+            <!-- 会员建档状态（ADR-0016）：只读，不做跳转绒宠社后台的链接；未关联时建的客户没有记录，不显示 -->
+            <div class="small muted mt8 petstore-sync" th:if="${sync != null}" id="petStoreSync">
+              <i data-lucide="link"></i> 绒宠社：
+              <span class="badge" th:classappend="${sync.status.badge}" th:text="${sync.status.label}"></span>
+              <span th:if="${sync.status.name() == 'DONE' and sync.memberId != null}"
+                    th:text="'已关联会员 ' + ${sync.memberId} + '（' + ${ui.dt(sync.updatedAt)} + '）'"></span>
+              <span th:if="${sync.status.name() == 'PENDING'}">等待补发，绒宠社不可达时会自动重试</span>
+              <span th:if="${sync.status.name() == 'FAILED' and sync.lastError != null}"
+                    th:text="${sync.lastError} + '；可在绒宠社关联页手动重试或忽略'"></span>
+              <span th:if="${sync.status.name() == 'IGNORED'}">已忽略，不再自动重试</span>
+            </div>
           </div>
           <div class="flex">
             <a class="btn" th:href="@{/bills/new(customerId=${customer.id})}"><i data-lucide="receipt-text"></i> 给 TA 开单</a>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="fragments/head :: head('会员建档队列')"></head>
+<body>
+<div class="layout">
+  <aside th:replace="fragments/sidebar :: sidebar"></aside>
+  <div class="main">
+    <header th:replace="fragments/header :: header"></header>
+    <div class="content">
+      <div th:replace="fragments/header :: flash"></div>
+      <div class="toolbar" style="margin-bottom:8px">
+        <button type="button" class="btn ghost sm" data-back="/system/petstore"><i data-lucide="arrow-left"></i> 返回绒宠社关联</button>
+      </div>
+      <h1 class="page-title">会员建档队列
+        <span class="badge" th:classappend="${count > 0} ? 'warn' : 'ok'"
+              th:text="${count > 0} ? ('待处理 ' + ${count} + ' 条') : '全部已同步'"></span>
+      </h1>
+
+      <div class="card" style="max-width:960px">
+        <div class="card-body">
+          <div class="small muted">
+            单店系统新增客户时会顺带在绒宠社建档。断网或绒宠社不可达时请求会在本机排队，
+            网络恢复后自动按顺序补发，**不会丢也不会自动放弃**；收银、开卡、核销、寄养都不受这里影响。
+          </div>
+          <div class="hint mt8">
+            一直失败又不想再看到的，可以点「忽略」：这条不再自动重试，客户档案照常可用。
+          </div>
+        </div>
+      </div>
+
+      <!-- 失败原因汇总 -->
+      <div class="card" style="max-width:960px" th:if="${!#lists.isEmpty(groups)}">
+        <div class="card-head"><span>失败原因</span></div>
+        <div class="card-body flush">
+          <table class="tbl">
+            <thead><tr><th>原因</th><th>条数</th></tr></thead>
+            <tbody>
+              <tr th:each="g : ${groups}">
+                <td th:text="${g.reason}"></td>
+                <td th:text="${g.count}"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>待处理（<span th:text="${#lists.size(rows)}"></span> 条）</span>
+          <form method="post" th:action="@{/system/petstore/sync/retry-all}" th:if="${count > 0}"
+                onsubmit="this.querySelector('button[type=submit]').disabled=true">
+            <button class="btn sm" type="submit" id="btnRetryAll"><i data-lucide="refresh-cw"></i> 全部重试一次</button>
+          </form>
+        </div>
+        <div class="card-body flush">
+          <table class="tbl">
+            <thead><tr><th>#</th><th>客户</th><th>手机号</th><th>状态</th><th>尝试</th><th>最近一次原因</th><th>更新时间</th><th></th></tr></thead>
+            <tbody>
+              <tr th:each="r : ${rows}" th:attr="data-sync-id=${r.id}">
+                <td th:text="${r.id}"></td>
+                <td><a th:href="@{'/customers/' + ${r.customerId}}" th:text="${r.name} ?: ('客户 ' + ${r.customerId})"></a></td>
+                <td th:text="${r.phone}"></td>
+                <td><span class="badge" th:classappend="${r.status.badge}" th:text="${r.status.label}"></span></td>
+                <td th:text="${r.attempts}"></td>
+                <td class="small" th:text="${r.lastError} ?: '—'"></td>
+                <td class="muted small nw" th:text="${ui.dt(r.updatedAt)}"></td>
+                <td class="actions">
+                  <form method="post" th:action="@{'/system/petstore/sync/' + ${r.id} + '/retry'}" style="display:inline"
+                        onsubmit="this.querySelector('button[type=submit]').disabled=true">
+                    <button class="btn ghost sm" type="submit" th:attr="data-retry-id=${r.id}">重试</button>
+                  </form>
+                  <form method="post" th:action="@{'/system/petstore/sync/' + ${r.id} + '/ignore'}" style="display:inline"
+                        onsubmit="return confirmAct('忽略后这条不再自动重试，确定吗？（客户档案与收银不受影响）')">
+                    <button class="btn ghost sm" type="submit" th:attr="data-ignore-id=${r.id}">忽略</button>
+                  </form>
+                </td>
+              </tr>
+              <tr th:if="${#lists.isEmpty(rows)}">
+                <td colspan="8" class="muted">没有待建档的客户，全部已同步。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

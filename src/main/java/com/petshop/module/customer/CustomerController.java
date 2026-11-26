@@ -24,13 +24,16 @@ public class CustomerController {
     private final CustomerCardMapper cardMapper;
     private final BillMapper billMapper;
     private final MemberGroupService memberGroupService;
+    private final com.petshop.module.petstore.PetStoreSyncService petStoreSyncService;
 
     public CustomerController(CustomerService service, CustomerCardMapper cardMapper, BillMapper billMapper,
-                              MemberGroupService memberGroupService) {
+                              MemberGroupService memberGroupService,
+                              com.petshop.module.petstore.PetStoreSyncService petStoreSyncService) {
         this.service = service;
         this.cardMapper = cardMapper;
         this.billMapper = billMapper;
         this.memberGroupService = memberGroupService;
+        this.petStoreSyncService = petStoreSyncService;
     }
 
     @GetMapping("/customers")
@@ -42,6 +45,12 @@ public class CustomerController {
         model.addAttribute("pr", pr);
         model.addAttribute("keyword", keyword);
         model.addAttribute("includeInactive", Boolean.TRUE.equals(includeInactive));
+        // 会员建档状态（ADR-0016）：一页一次取完，没有记录的客户不在 map 里（= 未关联时建的客户）
+        List<Long> ids = new java.util.ArrayList<>();
+        for (Customer c : pr.getRows()) {
+            ids.add(c.getId());
+        }
+        model.addAttribute("syncStatus", petStoreSyncService.statusByCustomer(ids));
         return "customer/list";
     }
 
@@ -95,6 +104,8 @@ public class CustomerController {
         model.addAttribute("cards", cards);
         model.addAttribute("bills", bills);
         model.addAttribute("reminders", service.remindersOfCustomer(id));
+        // 会员建档状态：只读展示「已关联会员 X（创建于某时）」，不做跳转后台的链接（ADR-0016）
+        model.addAttribute("sync", petStoreSyncService.findByCustomer(id));
         return "customer/detail";
     }
 

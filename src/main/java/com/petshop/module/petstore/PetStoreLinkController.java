@@ -25,13 +25,16 @@ public class PetStoreLinkController {
     private final PetStoreLinkService linkService;
     private final PetStoreAuthorizeController authorizeController;
     private final AuditService auditService;
+    private final com.petshop.module.petstore.PetStoreSyncService syncService;
 
     public PetStoreLinkController(PetStoreLinkService linkService,
                                   PetStoreAuthorizeController authorizeController,
-                                  AuditService auditService) {
+                                  AuditService auditService,
+                                  com.petshop.module.petstore.PetStoreSyncService syncService) {
         this.linkService = linkService;
         this.authorizeController = authorizeController;
         this.auditService = auditService;
+        this.syncService = syncService;
     }
 
     @GetMapping("/system/petstore")
@@ -39,6 +42,9 @@ public class PetStoreLinkController {
         model.addAttribute("link", linkService.currentView());
         // 「门店授权」面板：进行中的授权、授权页地址与二维码、粘贴授权码入口（ticket #29）
         authorizeController.fill(model, request);
+        // 会员建档队列（ticket #31）：失败条数与原因，详细列表在 /system/petstore/sync
+        model.addAttribute("syncCount", syncService.countAttention());
+        model.addAttribute("syncGroups", syncService.failureGroups());
         return "system/petstore";
     }
 

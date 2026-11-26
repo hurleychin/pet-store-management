@@ -16,17 +16,23 @@ import java.util.List;
 @Service
 public class CustomerService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CustomerService.class);
+
     private final CustomerMapper customerMapper;
     private final PetMapper petMapper;
     private final PetEventMapper petEventMapper;
     private final MemberGroupService memberGroupService;
+    /** 会员建档队列（ADR-0016）；未关联时它什么都不做，这里也不该因此报错 */
+    private final com.petshop.module.petstore.PetStoreSyncService petStoreSyncService;
 
     public CustomerService(CustomerMapper customerMapper, PetMapper petMapper, PetEventMapper petEventMapper,
-                           MemberGroupService memberGroupService) {
+                           MemberGroupService memberGroupService,
+                           com.petshop.module.petstore.PetStoreSyncService petStoreSyncService) {
         this.customerMapper = customerMapper;
         this.petMapper = petMapper;
         this.petEventMapper = petEventMapper;
         this.memberGroupService = memberGroupService;
+        this.petStoreSyncService = petStoreSyncService;
     }
 
     public PageResult<Customer> search(String keyword, boolean includeInactive, int page, int size) {
@@ -81,6 +87,14 @@ public class CustomerService {
             // 并发建档时唯一索引兜底，转成可读提示
             throw new BizException(ErrorCode.CUSTOMER_EXISTS);
         }
+        // 会员建档入队（ADR-0016）：与客户落在同一个事务里，但**只写本地一行、不发网络请求**。
+        // 队列写失败绝不能让客户新增失败（本地优先是底线），所以吞掉异常只记日志；
+        // 绒宠社不可达时后台线程按退避补发，店员这边早已建档完成。
+        try {
+            petStoreSyncService.enqueue(c.getId(), c.getPhone(), c.getName());
+        } catch (RuntimeException e) {
+            log.warn("会员建档入队失败（已忽略，客户档案正常）：customer={} {}", c.getId(), e.getMessage());
+        }
         return c.getId();
     }
 
@@ -94,6 +108,7 @@ public class CustomerService {
             throw new BizException(ErrorCode.CUSTOMER_EXISTS);
         }
         Customer c = findById(id);
+        String oldPhone = c.getPhone();
         c.setName(name);
         c.setPhone(phone);
         c.setSource(source);
@@ -103,6 +118,15 @@ public class CustomerService {
             customerMapper.update(c);
         } catch (org.springframework.dao.DuplicateKeyException e) {
             throw new BizException(ErrorCode.CUSTOMER_EXISTS);
+        }
+        // 改了手机号：队列里还没建档成功的那条跟着改号并重新排队，
+        // 否则绒宠社会拿着旧号码建档，店员搜新号搜不到人（已同步/已忽略的不动）
+        if (!phone.equals(oldPhone)) {
+            try {
+                petStoreSyncService.phoneChanged(id, phone, name);
+            } catch (RuntimeException e) {
+                log.warn("会员建档改号失败（已忽略，客户资料正常）：customer={} {}", id, e.getMessage());
+            }
         }
     }
 

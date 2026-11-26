@@ -54,6 +54,7 @@ public class DataInitializer implements ApplicationRunner {
         migrateV14();
         migrateV15();
         migrateV16();
+        migrateV17();
         if (props.isSampleData()) {
             seedSampleData();
         }
@@ -287,6 +288,35 @@ public class DataInitializer implements ApplicationRunner {
         jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '')");
         jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '')");
         registerVersion("v1.6", "门店授权：授权流程只在内存里，store_config 键与 v1.5 一致（无新表新列）");
+    }
+
+    /**
+     * v1.7 迁移：会员建档队列（ADR-0016，ticket #31）。
+     *
+     * <p>只建一张新表 {@code pet_store_sync} + 两个索引，不动任何存量表与列：老库升级后队列直接可用，
+     * 已有客户**不补建**（ADR-0016 只要求「新增客户时触发」，存量客户建档是另一件事）。
+     * 新库由 schema.sql 建出同一张表；这里用同一段 DDL，保证两条路径结构一致、重复启动幂等。</p>
+     */
+    void migrateV17() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS schema_version(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS pet_store_sync ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                + "customer_id INTEGER NOT NULL REFERENCES customer(id), "
+                + "phone TEXT NOT NULL, "
+                + "name TEXT, "
+                + "status TEXT NOT NULL DEFAULT 'PENDING', "
+                + "attempts INTEGER NOT NULL DEFAULT 0, "
+                + "last_error TEXT, "
+                + "member_id INTEGER, "
+                + "next_retry_at TEXT, "
+                + "created_at TEXT NOT NULL, "
+                + "updated_at TEXT NOT NULL)");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_pet_store_sync_status ON pet_store_sync(status, next_retry_at)");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_pet_store_sync_customer ON pet_store_sync(customer_id)");
+        // 分部唯一索引：同一手机号同一时刻只能有一条待同步/失败记录（已同步、已忽略可多条）
+        jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_store_sync_pending ON pet_store_sync(phone) "
+                + "WHERE status IN ('PENDING', 'FAILED')");
+        registerVersion("v1.7", "会员建档队列：新建 pet_store_sync 表（不动存量表，已有客户不补建）");
     }
 
     private void registerVersion(String version, String message) {

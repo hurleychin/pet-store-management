@@ -32,6 +32,27 @@
         </div>
       </div>
 
+      <!-- 会员建档（ADR-0016，ticket #31）：队列条数 + 失败原因 + 去处理 -->
+      <div class="card" style="max-width:720px" id="memberAssureCard">
+        <div class="card-head"><span>会员建档</span></div>
+        <div class="card-body">
+          <div class="small muted">
+            新增客户时本机顺带在绒宠社按手机号建档（已有会员不会重复创建）。断网时请求在本机排队，
+            网络恢复后自动补发；收银、开卡、核销、寄养都不受影响。
+          </div>
+          <div class="mt8" id="memberAssureCount">
+            <span class="badge" th:classappend="${syncCount > 0} ? 'warn' : 'ok'"
+                  th:text="${syncCount > 0} ? ('待处理 ' + ${syncCount} + ' 条') : '全部已同步'"></span>
+          </div>
+          <ul class="small muted mt8" th:if="${!#lists.isEmpty(syncGroups)}">
+            <li th:each="g : ${syncGroups}" th:text="${g.reason} + '：' + ${g.count} + ' 条'"></li>
+          </ul>
+          <div class="mt16">
+            <a class="btn" th:href="@{/system/petstore/sync}" id="btnSyncQueue"><i data-lucide="list-checks"></i> 查看建档队列 · 重试 / 忽略</a>
+          </div>
+        </div>
+      </div>
+
       <!-- 凭证：只显示 appKey 与掩码 -->
       <div class="card" style="max-width:720px">
         <div class="card-head"><span>门店凭证</span></div>

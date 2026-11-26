@@ -21,7 +21,7 @@
       <div class="card">
         <div class="card-body flush">
           <table class="tbl">
-            <thead><tr><th>#</th><th>姓名</th><th>手机号</th><th>来源</th><th>宠物</th><th>状态</th><th>建档时间</th><th></th></tr></thead>
+            <thead><tr><th>#</th><th>姓名</th><th>手机号</th><th>来源</th><th>宠物</th><th>状态</th><th>绒宠社</th><th>建档时间</th><th></th></tr></thead>
             <tbody>
               <tr th:each="c : ${pr.rows}">
                 <td th:text="${c.id}"></td>
@@ -30,10 +30,18 @@
                 <td th:text="${c.source} ?: '—'"></td>
                 <td th:text="${c.petCount}"></td>
                 <td><span class="badge" th:classappend="${c.isActive} ? 'ok' : 'muted'" th:text="${c.isActive} ? '正常' : '已停用'"></span></td>
+                <td>
+                  <!-- 会员建档状态（ADR-0016）：未关联时建的客户没有记录，显示一个破折号 -->
+                  <span class="badge petstore-sync"
+                        th:if="${syncStatus[c.id] != null}"
+                        th:classappend="${syncStatus[c.id].badge}"
+                        th:text="${syncStatus[c.id].label}"></span>
+                  <span class="muted small" th:if="${syncStatus[c.id] == null}">—</span>
+                </td>
                 <td class="muted small nw" th:text="${ui.dt(c.createdAt)}"></td>
                 <td><a class="btn ghost sm" th:href="@{'/customers/' + ${c.id}}">详情</a></td>
               </tr>
-              <tr th:if="${#lists.isEmpty(pr.rows)}"><td colspan="8" class="muted">没有找到客户，输入手机号或姓名搜索，或点击右上角建档</td></tr>
+              <tr th:if="${#lists.isEmpty(pr.rows)}"><td colspan="9" class="muted">没有找到客户，输入手机号或姓名搜索，或点击右上角建档</td></tr>
             </tbody>
           </table>
         </div>

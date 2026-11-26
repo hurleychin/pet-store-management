@@ -779,3 +779,36 @@ INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_org_id', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_tenant_name', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '');
+
+
+-- ============================================================================
+-- 40. pet_store_sync 会员建档队列（v1.7，ADR-0016「会员建档的规则」）
+--     一行 = 「某个客户要在绒宠社建一次档」。本地新增客户时**在同一个事务里**写进来，
+--     后台线程再拿去调 POST /open-api/pet-store/member-assure：请求永不在收银请求线程上跑，
+--     所以绒宠社断了也只是这里排队，收银、开卡、核销、寄养照常。
+--
+--     与「只增不改的流水表」（card_consume_log / product_ledger…）不同：这张表的状态字段是会被改写的
+--     （待同步 → 已同步 / 同步失败 / 已忽略），它记的是「一件事办没办完」，不是钱。
+--
+--     状态：PENDING 待同步 / DONE 已同步 / FAILED 同步失败 / IGNORED 已忽略（不再自动重试）
+--     uq_pet_store_sync_pending 是**分部唯一索引**（只约束 PENDING/FAILED 两态）：
+--       同一手机号同一时刻只能有一条待同步/失败的记录，重复入队由 INSERT OR IGNORE 自然吞掉；
+--       已同步与已忽略的可以有多条（历史留着查）。
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS pet_store_sync (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,      -- 主键，自增
+  customer_id   INTEGER NOT NULL REFERENCES customer(id),-- 本地客户 customer.id；列表/详情按它带出状态
+  phone         TEXT    NOT NULL,                        -- 建档用的手机号（幂等键的一半，可与客户表不一致：改号后未成功的那条会跟着改）
+  name          TEXT,                                    -- 客户姓名；仅新建会员时作昵称，绒宠社已有会员时不覆盖
+  status        TEXT    NOT NULL DEFAULT 'PENDING',      -- 待同步 / 已同步 / 同步失败 / 已忽略
+  attempts      INTEGER NOT NULL DEFAULT 0,              -- 已尝试次数（含最后一次失败的那次）
+  last_error    TEXT,                                    -- 最近一次失败的一句话原因（给店员看）
+  member_id     INTEGER,                                 -- 绒宠社返回的会员编号；已同步后才有值
+  next_retry_at TEXT,                                    -- 下次自动重试时间 'yyyy-MM-dd HH:mm:ss'；空 = 立即可试
+  created_at    TEXT    NOT NULL,                        -- 入队时间
+  updated_at    TEXT    NOT NULL                         -- 最近一次状态变更时间
+);
+CREATE INDEX IF NOT EXISTS idx_pet_store_sync_status ON pet_store_sync(status, next_retry_at);
+CREATE INDEX IF NOT EXISTS idx_pet_store_sync_customer ON pet_store_sync(customer_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_store_sync_pending ON pet_store_sync(phone)
+  WHERE status IN ('PENDING', 'FAILED');
