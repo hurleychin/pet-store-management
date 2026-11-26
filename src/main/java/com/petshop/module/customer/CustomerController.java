@@ -51,6 +51,8 @@ public class CustomerController {
             ids.add(c.getId());
         }
         model.addAttribute("syncStatus", petStoreSyncService.statusByCustomer(ids));
+        // 撤销后（需重新授权）：队列里停下的记录对店员没意义，列表统一显示「—」，详情里给一句人话（ticket #32）
+        model.addAttribute("linkState", petStoreSyncService.linkState());
         return "customer/list";
     }
 
@@ -106,6 +108,7 @@ public class CustomerController {
         model.addAttribute("reminders", service.remindersOfCustomer(id));
         // 会员建档状态：只读展示「已关联会员 X（创建于某时）」，不做跳转后台的链接（ADR-0016）
         model.addAttribute("sync", petStoreSyncService.findByCustomer(id));
+        model.addAttribute("linkState", petStoreSyncService.linkState());
         return "customer/detail";
     }
 

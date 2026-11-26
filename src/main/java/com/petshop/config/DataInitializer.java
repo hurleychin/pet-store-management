@@ -55,6 +55,7 @@ public class DataInitializer implements ApplicationRunner {
         migrateV15();
         migrateV16();
         migrateV17();
+        migrateV18();
         if (props.isSampleData()) {
             seedSampleData();
         }
@@ -317,6 +318,26 @@ public class DataInitializer implements ApplicationRunner {
         jdbc.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_pet_store_sync_pending ON pet_store_sync(phone) "
                 + "WHERE status IN ('PENDING', 'FAILED')");
         registerVersion("v1.7", "会员建档队列：新建 pet_store_sync 表（不动存量表，已有客户不补建）");
+    }
+
+    /**
+     * v1.8 迁移：撤销与重新授权（ticket #32）。
+     *
+     * <p>不改表结构、不加列：只多一个 {@code store_config} 键 {@code petstore_last_store_name}
+     * （记「上次连的是哪家门店」，撤销后页面上用来说「重新授权回哪家」），默认空串——
+     * 老库升级后第一次连上会自己填上。{@code INSERT OR IGNORE} 保证重复启动不会抹掉已有值。</p>
+     */
+    void migrateV18() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS schema_version(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+        for (String[] kv : new String[][]{
+                {"petstore_app_key", ""}, {"petstore_app_secret", ""},
+                {"petstore_link_state", "UNLINKED"}, {"petstore_store_name", ""},
+                {"petstore_store_org_id", ""}, {"petstore_tenant_name", ""},
+                {"petstore_last_check_at", ""}, {"petstore_last_detail", ""},
+                {"petstore_last_store_name", ""}}) {
+            jdbc.update("INSERT OR IGNORE INTO store_config(k, v) VALUES (?, ?)", kv[0], kv[1]);
+        }
+        registerVersion("v1.8", "撤销与重新授权：store_config 补 petstore_last_store_name（不动存量表）");
     }
 
     private void registerVersion(String version, String message) {

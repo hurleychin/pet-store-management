@@ -31,12 +31,13 @@
                 <td th:text="${c.petCount}"></td>
                 <td><span class="badge" th:classappend="${c.isActive} ? 'ok' : 'muted'" th:text="${c.isActive} ? '正常' : '已停用'"></span></td>
                 <td>
-                  <!-- 会员建档状态（ADR-0016）：未关联时建的客户没有记录，显示一个破折号 -->
+                  <!-- 会员建档状态（ADR-0016）：未关联时建的客户没有记录，显示一个破折号；
+                       撤销后（需重新授权）停下的记录也不展示，免得店员把「同步失败」当成自己弄错了 -->
                   <span class="badge petstore-sync"
-                        th:if="${syncStatus[c.id] != null}"
+                        th:if="${syncStatus[c.id] != null and (linkState == null or linkState.name() != 'INVALID')}"
                         th:classappend="${syncStatus[c.id].badge}"
                         th:text="${syncStatus[c.id].label}"></span>
-                  <span class="muted small" th:if="${syncStatus[c.id] == null}">—</span>
+                  <span class="muted small" th:if="${syncStatus[c.id] == null or (linkState != null and linkState.name() == 'INVALID')}">—</span>
                 </td>
                 <td class="muted small nw" th:text="${ui.dt(c.createdAt)}"></td>
                 <td><a class="btn ghost sm" th:href="@{'/customers/' + ${c.id}}">详情</a></td>

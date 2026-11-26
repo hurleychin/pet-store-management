@@ -42,17 +42,20 @@ public class PetStoreAuthorizeService {
     private final PetStoreApiClient apiClient;
     private final PetStoreLinkService linkService;
     private final PetStoreAuthorizeListener listener;
+    private final PetStoreSyncService syncService;
 
     /** 当前这一次授权（同一时刻只允许一次；新的一次顶掉旧的，旧的随之作废——发起新授权即作废旧授权码） */
     private final Map<String, PetStoreAuthorizeSession> sessions = new ConcurrentHashMap<>();
     private volatile String currentToken;
 
     public PetStoreAuthorizeService(PetStoreLinkProperties properties, PetStoreApiClient apiClient,
-                                    PetStoreLinkService linkService, PetStoreAuthorizeListener listener) {
+                                    PetStoreLinkService linkService, PetStoreAuthorizeListener listener,
+                                    PetStoreSyncService syncService) {
         this.properties = properties;
         this.apiClient = apiClient;
         this.linkService = linkService;
         this.listener = listener;
+        this.syncService = syncService;
         // 本机回调由监听器转交给这里处理（单向注册，避免两个 bean 构造期互相依赖）
         listener.setCallbackHandler(this::onCallback);
     }
@@ -168,12 +171,17 @@ public class PetStoreAuthorizeService {
         }
         ExchangeOutcome outcome = apiClient.exchangeToken(code);
         if (outcome.isSuccess()) {
+            // 重新授权前连的是哪家店：决定「撤销期间停下的建档记录要不要重新排队」（ADR-0016 验收④/重授权）
+            String previousOrgId = linkService.currentView().getStoreOrgId();
             // 兜底再握一次手：确认这对凭证真的能用，页面才敢显示「已连接 XX 门店」
             PetStoreLinkService.SavedCredential saved = linkService.saveAuthorizedCredential(
                     outcome.getCredential(), outcome.getStoreName(), outcome.getStoreOrgId(),
                     outcome.getTenantName(), outcome.getAuthorizeUserName());
             String name = saved.getStoreName() == null || saved.getStoreName().isEmpty()
                     ? outcome.getStoreName() : saved.getStoreName();
+            // 回同一家门店：撤销期间停下的建档记录重新排队；换到另一家门店：那一批就地作废，不往新门店推
+            // （历史归口不变——那是旧门店的客户），重新授权后新增的客户才归口新门店
+            syncService.afterReauthorize(previousOrgId);
             if (session != null) {
                 session.succeed(name);
             }

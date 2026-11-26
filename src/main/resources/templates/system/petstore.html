@@ -19,6 +19,9 @@
             <span th:if="${!#strings.isEmpty(link.tenantName)}" th:text="'绒宠社：' + ${link.tenantName}"></span>
             <span th:if="${!#strings.isEmpty(link.storeOrgId)}" th:text="'　门店机构编号：' + ${link.storeOrgId}"></span>
           </div>
+          <!-- 撤销后（需重新授权）：告诉店长丢的是哪家店，以及怎么回来 -->
+          <div class="small muted mt8" th:if="${!link.connected and !#strings.isEmpty(link.lastStoreName)}" id="linkLastStore"
+               th:text="'上次连接的门店：' + ${link.lastStoreName}"></div>
           <div class="small muted mt8" th:unless="${link.connected}" th:text="${link.state.hint}"></div>
           <div class="small muted mt8"
                th:if="${!#strings.isEmpty(link.lastCheckAt)}"

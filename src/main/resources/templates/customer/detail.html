@@ -26,13 +26,20 @@
             <!-- 会员建档状态（ADR-0016）：只读，不做跳转绒宠社后台的链接；未关联时建的客户没有记录，不显示 -->
             <div class="small muted mt8 petstore-sync" th:if="${sync != null}" id="petStoreSync">
               <i data-lucide="link"></i> 绒宠社：
-              <span class="badge" th:classappend="${sync.status.badge}" th:text="${sync.status.label}"></span>
-              <span th:if="${sync.status.name() == 'DONE' and sync.memberId != null}"
-                    th:text="'已关联会员 ' + ${sync.memberId} + '（' + ${ui.dt(sync.updatedAt)} + '）'"></span>
-              <span th:if="${sync.status.name() == 'PENDING'}">等待补发，绒宠社不可达时会自动重试</span>
-              <span th:if="${sync.status.name() == 'FAILED' and sync.lastError != null}"
-                    th:text="${sync.lastError} + '；可在绒宠社关联页手动重试或忽略'"></span>
-              <span th:if="${sync.status.name() == 'IGNORED'}">已忽略，不再自动重试</span>
+              <!-- 撤销后（需重新授权）：这条记录的失败原因对店员没什么用，只说事实 + 怎么恢复 -->
+              <th:block th:if="${linkState != null and linkState.name() == 'INVALID'}">
+                <span class="badge" th:classappend="${sync.status.badge}" th:text="${sync.status.label}"></span>
+                <span>绒宠社已撤销本机关联，需在「系统设置 → 绒宠社关联」重新授权；本机收银不受影响</span>
+              </th:block>
+              <th:block th:unless="${linkState != null and linkState.name() == 'INVALID'}">
+                <span class="badge" th:classappend="${sync.status.badge}" th:text="${sync.status.label}"></span>
+                <span th:if="${sync.status.name() == 'DONE' and sync.memberId != null}"
+                      th:text="'已关联会员 ' + ${sync.memberId} + '（' + ${ui.dt(sync.updatedAt)} + '）'"></span>
+                <span th:if="${sync.status.name() == 'PENDING'}">等待补发，绒宠社不可达时会自动重试</span>
+                <span th:if="${sync.status.name() == 'FAILED' and sync.lastError != null}"
+                      th:text="${sync.lastError} + '；可在绒宠社关联页手动重试或忽略'"></span>
+                <span th:if="${sync.status.name() == 'IGNORED'}">已忽略，不再自动重试</span>
+              </th:block>
             </div>
           </div>
           <div class="flex">

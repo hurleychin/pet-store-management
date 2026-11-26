@@ -39,6 +39,11 @@ public class PetStoreLinkService {
     public static final String K_TENANT_NAME = "petstore_tenant_name";
     public static final String K_LAST_CHECK_AT = "petstore_last_check_at";
     public static final String K_LAST_DETAIL = "petstore_last_detail";
+    /**
+     * 上一次连接上的是哪家门店（只读历史），撤销后页面上用来说「重新授权回哪家」。
+     * 与 {@link #K_STORE_NAME}（当前连接着的门店）不同：撤销时后者被清空，这个保留。
+     */
+    public static final String K_LAST_STORE_NAME = "petstore_last_store_name";
 
     private final ConfigService configService;
     private final PetStoreLinkProperties properties;
@@ -55,9 +60,11 @@ public class PetStoreLinkService {
     public PetStoreLinkView currentView() {
         PetStoreCredential credential = currentCredential();
         PetStoreLinkView view = new PetStoreLinkView();
-        view.setState(credential.isBlank() ? PetStoreLinkState.UNLINKED
+        boolean redacted = credential.isBlank() && isRedactedBackupRestore();
+        view.setState(credential.isBlank()
+                ? (redacted ? PetStoreLinkState.INVALID : PetStoreLinkState.UNLINKED)
                 : PetStoreLinkState.of(configService.get(K_STATE, "")));
-        view.setStoreName(configService.get(K_STORE_NAME, ""));
+        view.setRedactedRestore(redacted);        view.setStoreName(configService.get(K_STORE_NAME, ""));
         view.setTenantName(configService.get(K_TENANT_NAME, ""));
         view.setStoreOrgId(configService.get(K_STORE_ORG_ID, ""));
         view.setAppKey(credential.getAppKey());
@@ -65,12 +72,39 @@ public class PetStoreLinkService {
         view.setAppSecretMasked(credential.getAppSecretMasked());
         view.setLastCheckAt(configService.get(K_LAST_CHECK_AT, ""));
         view.setLastDetail(configService.get(K_LAST_DETAIL, ""));
+        // 上次连的是哪家门店：优先取专为「撤销后提示」存下的历史值，没有就用当前门店名（已连接时两者一致）
+        String lastStore = configService.get(K_LAST_STORE_NAME, "");
+        view.setLastStoreName(lastStore.isEmpty() ? view.getStoreName() : lastStore);
         view.setBaseUrl(properties.normalizedBaseUrl());
         return view;
     }
 
     public PetStoreCredential currentCredential() {
-        return new PetStoreCredential(configService.get(K_APP_KEY, ""), configService.get(K_APP_SECRET, ""));
+        String appKey = configService.get(K_APP_KEY, "");
+        String appSecret = configService.get(K_APP_SECRET, "");
+        // 备份脱敏的占位值（ticket #32）：恢复后的库带着它，不能当成真凭证去签名——那是“服务不可达”，
+        // 店长看不出到底出了什么事。这里直接当作「没有凭证」，页面显示需重新授权。
+        if (isRedacted(appKey) || isRedacted(appSecret)) {
+            return new PetStoreCredential("", "");
+        }
+        return new PetStoreCredential(appKey, appSecret);
+    }
+
+    /** 备份里凭证的占位值（与 {@code BackupService.REDACTED} 一致；这里写一遍是为了不反向依赖 system 模块） */
+    public static final String REDACTED_PLACEHOLDER = "REDACTED-IN-BACKUP";
+
+    private static boolean isRedacted(String value) {
+        return value != null && REDACTED_PLACEHOLDER.equals(value.trim());
+    }
+
+    /**
+     * 恢复了一个脱敏备份？只读判断，不写库（启动时日志用）。
+     *
+     * <p>true 表示「数据库里躺着的是备份占位值」，哪怕状态字段写着 CONNECTED 也不算已连接——
+     * 换机恢复后系统变成「需重新授权」，登录与收银照常（ADR-0016「换机恢复」）。</p>
+     */
+    public boolean isRedactedBackupRestore() {
+        return isRedacted(configService.get(K_APP_KEY, "")) || isRedacted(configService.get(K_APP_SECRET, ""));
     }
 
     /**
@@ -179,7 +213,8 @@ public class PetStoreLinkService {
 
     /**
      * 「测试连接」：用本地已保存的凭证再握一次手，并把结果落成页面状态。
-     * 这是把「凭证无效」「服务不可达」同步到本地的唯一入口（撤销后靠它自动变为需重新授权）。
+     * 这是把「需重新授权」「服务不可达」同步到本地的唯一手动入口（撤销后靠它自动变为需重新授权；
+     * 启动时会静默握一次，后台补发被拒时也会同步）。
      */
     public HandshakeOutcome verify() {
         PetStoreCredential credential = currentCredential();
@@ -198,12 +233,15 @@ public class PetStoreLinkService {
                 applyState(PetStoreLinkState.CONNECTED, outcome.getStoreName(),
                         outcome.getStoreOrgId() == null ? null : String.valueOf(outcome.getStoreOrgId()),
                         outcome.getTenantName(), outcome.getDetail());
+                rememberStore(outcome.getStoreName());
                 log.info("握手成功：已连接 {}（{}）", outcome.getStoreName(), properties.normalizedBaseUrl());
                 break;
             case INVALID:
-                // 凭证被撤销 / appKey 不认：置为「凭证无效」，提示重新授权；本地凭证先留着，管理员换新的再覆盖
+                // 凭证被撤销 / appKey 不认：置为「需重新授权」，提示重新授权；本地凭证先留着，管理员换新的再覆盖。
+                // 门店名也清掉（那家店已经不认本机了），但把名字记到 K_LAST_STORE_NAME 供页面提示用。
+                rememberStore(configService.get(K_STORE_NAME, ""));
                 applyState(PetStoreLinkState.INVALID, null, null, null, outcome.getDetail());
-                log.warn("握手被拒：凭证无效（{}）", outcome.getDetail());
+                log.warn("握手被拒：凭证无效（{}）→ 本机置为「需重新授权」", outcome.getDetail());
                 break;
             default:
                 // 服务不可达：只更新时间与原因，不动已有的门店信息，避免一次网络抖动就把「已连接」抹掉
@@ -219,6 +257,15 @@ public class PetStoreLinkService {
     /** 启动时静默检查一次：只在「本地有凭证」时握手，失败也只写状态，不抛异常、不拖慢启动 */
     public void verifyOnStartupQuietly() {
         try {
+            if (isRedactedBackupRestore()) {
+                // 恢复的是脱敏备份：凭证已经不在，不握手（不浪费时间也不产生「服务不可达」的假告警）
+                Map<String, String> kv = new LinkedHashMap<>();
+                kv.put(K_STATE, PetStoreLinkState.INVALID.name());
+                kv.put(K_LAST_DETAIL, "备份里不含凭证（已脱敏），请重新授权");
+                configService.save(kv);
+                log.warn("检测到备份恢复：本机凭证据备份已脱敏，请重新授权。登录与收银不受影响");
+                return;
+            }
             if (!currentCredential().isBlank()) {
                 verify();
             }
@@ -251,6 +298,16 @@ public class PetStoreLinkService {
         kv.put(K_TENANT_NAME, tenantName == null ? "" : tenantName);
         kv.put(K_LAST_CHECK_AT, LocalDateTime.now().format(TS));
         kv.put(K_LAST_DETAIL, detail == null ? "" : detail);
+        configService.save(kv);
+    }
+
+    /** 记下「上次连的是哪家门店」：连上时写门店名，被撤销时把旧门店名留在这里（传空则不动） */
+    private void rememberStore(String storeName) {
+        if (storeName == null || storeName.trim().isEmpty()) {
+            return;
+        }
+        Map<String, String> kv = new LinkedHashMap<>();
+        kv.put(K_LAST_STORE_NAME, storeName.trim());
         configService.save(kv);
     }
 

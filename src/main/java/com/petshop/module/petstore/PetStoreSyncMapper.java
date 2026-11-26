@@ -46,4 +46,27 @@ public interface PetStoreSyncMapper {
     /** 重新纳入补发（管理员把忽略的改回待同步，或客户手机号改了之后的重新建档） */
     int reopen(@Param("id") Long id, @Param("phone") String phone, @Param("name") String name,
                @Param("now") LocalDateTime now);
+
+    /**
+     * 凭证被绒宠社撤销时调用：把还没发出去的待同步记录一次性标为「同步失败、需重新授权」。
+     *
+     * <p>清空 {@code next_retry_at} 意味着它们不再自动重试（否则后台线程会每 5 分钟撞一次同样的拒绝），
+     * 重新授权回同一家门店时由 {@link #reopenNeedsReauthorize} 把这一批重新排队。</p>
+     *
+     * @return 受影响的条数
+     */
+    int parkPending(@Param("error") String error, @Param("now") LocalDateTime now);
+
+    /** 重新授权成功：把因撤销而停下的记录重新排队（只认 last_error 里带「需重新授权」的） */
+    int reopenNeedsReauthorize(@Param("now") LocalDateTime now);
+
+    /**
+     * 重新授权到了另一家门店：把「因撤销停下」的记录就地作废（IGNORED + 原因），不往新门店推。
+     *
+     * <p>历史归口不变——它们当初是给旧门店的客户建的吗，新门店的凭证去建只会把旧店的客户搬到新店名下。</p>
+     *
+     * @return 受影响的条数
+     */
+    int abandonNeedsReauthorize(@Param("reason") String reason, @Param("storeOrgId") String storeOrgId,
+                                @Param("now") LocalDateTime now);
 }

@@ -91,4 +91,26 @@
         WHERE id = #{id}
     </update>
 
+    <!-- 撤销后暂停：还没发出去的待同步记录一次性标成「需重新授权」，不再自动重试（重新授权后会被 reopenNeedsReauthorize 重新排队） -->
+    <update id="parkPending">
+        UPDATE pet_store_sync
+        SET status = 'FAILED', last_error = #{error}, next_retry_at = NULL, updated_at = #{now}
+        WHERE status = 'PENDING' AND next_retry_at IS NULL AND last_error IS NULL
+    </update>
+
+    <update id="reopenNeedsReauthorize">
+        UPDATE pet_store_sync
+        SET status = 'PENDING', last_error = NULL, next_retry_at = NULL, updated_at = #{now}
+        WHERE status = 'FAILED' AND last_error LIKE '%需重新授权%'
+    </update>
+
+    <!-- 重新授权到了另一家门店：因撤销停下的记录就地作废，不往新门店推（历史归口不变） -->
+    <update id="abandonNeedsReauthorize">
+        UPDATE pet_store_sync
+        SET status = 'IGNORED',
+            last_error = #{reason} || '；重新授权到了另一家门店（机构 ' || #{storeOrgId} || '），本机不再推送',
+            next_retry_at = NULL, updated_at = #{now}
+        WHERE status = 'FAILED' AND last_error LIKE '%需重新授权%'
+    </update>
+
 </mapper>

@@ -64,8 +64,8 @@ public class PetStoreSyncService {
         if (customerId == null || phone == null || phone.trim().isEmpty()) {
             return false;
         }
-        if (!isLinked()) {
-            // 未关联不是错误：本地客户照常建，只是不进绒宠社（ADR-0016「未完成不影响单店」）
+        if (!shouldEnqueue()) {
+            // 未关联 / 已被撤销不是错误：本地客户照常建，只是不进绒宠社（ADR-0016「未完成不影响单店」）
             return false;
         }
         LocalDateTime now = LocalDateTime.now();
@@ -101,13 +101,36 @@ public class PetStoreSyncService {
         mapper.reopen(row.getId(), phone.trim(), name, LocalDateTime.now());
     }
 
-    /** 是否已关联（有凭证且状态不是「凭证无效」/「未关联」）——只有已关联才入队 */
+    /** 当前关联状态（页面渲染用；未关联 / 需重新授权时模板把建档标签换成一句提示） */
+    public PetStoreLinkState linkState() {
+        return linkService.currentView().getState();
+    }
+
+    /** 是否已关联（有凭证且状态为「已连接」）——只有确认连上的才会入队，见 {@link #enqueue} 的注释 */
     public boolean isLinked() {
         PetStoreLinkView view = linkService.currentView();
         return !view.getAppKey().isEmpty()
                 && linkService.currentCredential().getAppSecret().length() > 0
-                && view.getState() != PetStoreLinkState.INVALID
-                && view.getState() != PetStoreLinkState.UNLINKED;
+                && view.getState() == PetStoreLinkState.CONNECTED;
+    }
+
+    /**
+     * 新建客户时该不该入队（ADR-0016 验收④：撤销后新建客户「照常入库但不排队阻塞」）。
+     *
+     * <p>与 {@link #isLinked()} 的差别只在「握手中断」：上一次握手没连上（服务不可达）但本地还有凭证时，
+     * 仍然入队——断网建档靠的就是它。但凭证已被绒宠社拒绝（撤销 / 换了门店而旧凭证失效）时不入队：
+     * 此时再排队只会得到一串「需重新授权」的失败记录，重新授权后也不会自动补发，对店员零价值。</p>
+     */
+    private boolean shouldEnqueue() {
+        if (isLinked()) {
+            return true;
+        }
+        PetStoreLinkView view = linkService.currentView();
+        if (view.getAppKey().isEmpty()) {
+            return false;
+        }
+        PetStoreLinkState state = view.getState();
+        return state == PetStoreLinkState.UNREACHABLE;
     }
 
     // ==================== 发送（只由后台线程调） ====================
@@ -147,10 +170,16 @@ public class PetStoreSyncService {
             return true;
         }
         if (outcome.isCredentialInvalid()) {
-            // 凭证被撤销：队列全部留着，转成「待同步」，等重新授权后自然补发
+            // 凭证被撤销（或已换成别的门店）：这批记录留着（重新授权回同一家店时会被重新排队），
+            // 但先把队列里还没发出去的一并标成「需重新授权」，免得每 5 分钟重复撞一次同样的错误。
             mapper.markFailed(row.getId(), row.getAttempts() + 1,
-                    "绒宠社已不认本机凭证，需重新授权（" + outcome.getMessage() + "）",
-                    now.plusSeconds(backoffSeconds(row.getAttempts() + 1)), now);
+                    PARKED_ERROR + "（" + outcome.getMessage() + "）",
+                    null, now);
+            int parked = mapper.parkPending(PARKED_ERROR, now);
+            if (parked > 0) {
+                log.warn("凭证被绒宠社拒绝：另有 {} 条待同步记录已标为「需重新授权」，重新授权回同一家门店后会自动重新排队",
+                        parked);
+            }
             log.warn("会员建档被拒（凭证无效）：客户 {} {}——等待重新授权后补发", row.getCustomerId(),
                     outcome.getMessage());
             return false;
@@ -255,6 +284,52 @@ public class PetStoreSyncService {
         }
         row.setStatus(PetStoreSyncStatus.PENDING);
         return send(credential, row);
+    }
+
+    /**
+     * 重新授权成功后的收尾（ADR-0016「换店重新授权」，ticket #32）。
+     *
+     * <ul>
+     *     <li><b>回到同一家门店</b>：撤销/换凭证期间停下的建档记录重新排队，下一轮补发自动补上；</li>
+     *     <li><b>授权到了另一家门店</b>：那些记录**就地作废**。历史归口不变——它们当初是给旧门店的人建的档，
+     *         推到新门店等于把 A 店的客户搬到 B 店名下；而重新排队又会被新门店的凭证真的发出去，
+     *         所以必须显式停掉。旧门店的已建档会员不受影响（绒宠社侧不动）。</li>
+     * </ul>
+     *
+     * @param previousStoreOrgId 这次授权之前连着的门店机构编号（未关联 / 需重新授权时为空）
+     */
+    public void afterReauthorize(String previousStoreOrgId) {
+        String current = linkService.currentView().getStoreOrgId();
+        boolean sameStore = previousStoreOrgId != null && !previousStoreOrgId.isEmpty()
+                && previousStoreOrgId.equals(current);
+        if (sameStore) {
+            reopenAfterReauthorize();
+        } else {
+            int dropped = mapper.abandonNeedsReauthorize(PARKED_ERROR, current, LocalDateTime.now());
+            if (dropped > 0) {
+                log.info("重新授权到了另一家门店（{}）：{} 条原属其他门店的建档记录已停止推送，历史归口不变",
+                        current, dropped);
+            }
+        }
+    }
+
+    /** 撤销后停下的记录的原因字样（也用于重新排队/作废时按它筛） */
+    static final String PARKED_ERROR = "绒宠社已撤销本机关联，需重新授权";
+
+    /** 重新授权回同一家门店后，把「因为它被撤销而停下的失败记录」重新排队。
+     *     * 重新授权回同一家门店后，把「因为它被撤销而停下的失败记录」重新排队。
+     *
+     * <p>只挑 last_error 里带 {@code 需重新授权} 的那些：手机号不合法这类真失败不动。
+     * 该不该补发由「凭证对应的门店」决定，调用方（授权成功处）负责比对门店机构编号。</p>
+     *
+     * @return 重新排队的条数
+     */
+    public int reopenAfterReauthorize() {
+        int n = mapper.reopenNeedsReauthorize(LocalDateTime.now());
+        if (n > 0) {
+            log.info("重新授权成功：{} 条暂停的建档记录已重新排队", n);
+        }
+        return n;
     }
 
     /** 忽略：不再自动重试（ADR-0016「由单店本地管理员手动重试或忽略」） */

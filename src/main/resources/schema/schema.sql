@@ -768,8 +768,10 @@ INSERT OR IGNORE INTO member_group(id, name, discount_rate) VALUES (1, '散客�
 --       petstore_tenant_name   租户名
 --       petstore_last_check_at 上次连接检查时间 'yyyy-MM-dd HH:mm'
 --       petstore_last_detail   上次连接检查的一句话原因
+--       petstore_last_store_name 上次连接过的门店名（撤销后用来提示「原门店」，v1.8/ticket #32）
 --     v1.6（门店授权，ticket #29）不新增任何键：授权流程的会话只在内存里（授权码 60 秒、会话 180 秒），
 --     拿到凭证后写的还是上面这 8 个键，所以老库升级不需要额外的 ALTER。
+--     v1.8（ticket #32）只多一个默认值为空的键 petstore_last_store_name（仍不改表结构）。
 -- ============================================================================
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_key', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_secret', '');
@@ -779,6 +781,7 @@ INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_org_id', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_tenant_name', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '');
 INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '');
+INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_store_name', '');
 
 
 -- ============================================================================
