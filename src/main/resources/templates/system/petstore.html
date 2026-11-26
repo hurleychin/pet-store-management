@@ -10,7 +10,7 @@
       <div th:replace="fragments/header :: flash"></div>
       <h1 class="page-title">绒宠社关联</h1>
 
-      <!-- 当前状态：已连接 XX 门店 / 未关联 / 凭证无效 / 服务不可达 -->
+      <!-- 当前状态：已连接 XX 门店 / 未关联 / 需重新授权 / 服务不可达 -->
       <div class="card" style="max-width:720px">
         <div class="card-body">
           <div class="small muted">当前状态</div>
@@ -144,7 +144,7 @@
             <div class="field full mt8"><label>appSecret</label>
               <input name="appSecret" type="password" autocomplete="off"
                      th:placeholder="${#strings.isEmpty(link.appKey) ? '只在绒宠社生成时显示一次' : '留空表示不修改'}"></div>
-            <div class="hint mt8">保存后会立刻连接绒宠社验证一次，并显示结果。填错只会让本页显示「凭证无效」，不影响登录与收银。</div>
+            <div class="hint mt8">保存后会立刻连接绒宠社验证一次，并显示结果。填错只会让本页显示「需重新授权」，不影响登录与收银。</div>
             <div class="mt16"><button class="btn lg" type="submit">保存并测试连接</button></div>
           </form>
         </div>

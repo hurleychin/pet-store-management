@@ -60,7 +60,7 @@ public class DataInitializer implements ApplicationRunner {
             seedSampleData();
         }
 
-        // 启动时静默握手一次（仅当本地已有凭证）：把「已被绒宠社撤销」同步成本地「凭证无效」。
+        // 启动时静默握手一次（仅当本地已有凭证）：把「已被绒宠社撤销」同步成本地「需重新授权」。
         // 失败只写日志与状态，不抛异常、不阻塞启动——绒宠社不可达时登录与收银跟往常一样。
         petStoreLinkService.verifyOnStartupQuietly();
 

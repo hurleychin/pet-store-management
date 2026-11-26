@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 绒宠社用 JDK {@link HttpServer} 起桩服务模拟（单店系统只有一个真实对端，桩服务按请求内容分三种应答）：
  * <ul>
  *     <li>凭证 {@value #STUB_APP_KEY} → 200 + 门店名「宠宝之家」，模拟「已连接」；</li>
- *     <li>凭证 {@value #REVOKED_APP_KEY} → 401 + {@code 1013022011}，模拟「已被撤销 → 凭证无效」；</li>
+ *     <li>凭证 {@value #REVOKED_APP_KEY} → 401 + {@code 1013022011}，模拟「已被撤销 → 需重新授权」；</li>
  *     <li>其他 → 401 + 签名错误码，模拟「凭证不对」。</li>
  * </ul>
  * 「服务不可达」用另一个没人监听的端口来演——不靠打桩，是真的连不上。
@@ -132,15 +132,15 @@ class PetStoreLinkIntegrationTest {
         assertFalse(request.nonce == null || request.nonce.isEmpty(), "应带 X-Nonce");
     }
 
-    /** 验收标准三：凭证被撤销后显示「凭证无效」并提示重新授权 */
+    /** 验收标准三：凭证被撤销后显示「需重新授权」（ticket #32 起的文案）并给出可操作提示 */
     @Test
     void testRevokedCredential_showsInvalidAndAsksReauthorize() throws Exception {
         String body = saveCredential(REVOKED_APP_KEY, STUB_APP_SECRET);
 
-        assertTrue(body.contains("凭证无效"), "页面应显示凭证无效，实际：" + headline(body));
+        assertTrue(headline(body).startsWith("需重新授权"), "页面应显示需重新授权，实际：" + headline(body));
         assertTrue(body.contains("重新授权"), "页面应提示重新授权");
         assertEquals("INVALID", configValue(PetStoreLinkService.K_STATE));
-        assertTrue(configValue(PetStoreLinkService.K_STORE_NAME).isEmpty(), "凭证无效时不应残留门店名");
+        assertTrue(configValue(PetStoreLinkService.K_STORE_NAME).isEmpty(), "撤销后不应残留「已连接」的门店名");
     }
 
     /** 验收标准四：绒宠社不可达时页面显示「服务不可达」，登录与收银不受影响 */
@@ -158,7 +158,7 @@ class PetStoreLinkIntegrationTest {
     }
 
     /**
-     * 验收标准一、三的补充：先连上，再被绒宠社撤销 → 点「测试连接」当场变「凭证无效」，
+     * 验收标准一、三的补充：先连上，再被绒宠社撤销 → 点「测试连接」当场变「需重新授权」，
      * 这就是 ADR-0016 里「撤销后单店系统的本地显示自动变为需重新授权」的同步路径。
      */
     @Test
@@ -172,7 +172,7 @@ class PetStoreLinkIntegrationTest {
         String body = pageAfter(mockMvc.perform(post("/system/petstore/verify").session(session))
                 .andExpect(redirectedUrl("/system/petstore")).andReturn());
 
-        assertTrue(body.contains("凭证无效"), "测试连接应把状态同步为凭证无效");
+        assertTrue(headline(body).startsWith("需重新授权"), "测试连接应把状态同步为需重新授权，实际：" + headline(body));
         assertEquals("INVALID", configValue(PetStoreLinkService.K_STATE));
     }
 
