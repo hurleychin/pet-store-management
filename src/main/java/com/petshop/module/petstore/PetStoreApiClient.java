@@ -37,8 +37,14 @@ public class PetStoreApiClient {
     /** 握手接口路径（与绒宠社 /open-api/pet-store/handshake 对应） */
     public static final String HANDSHAKE_PATH = "/open-api/pet-store/handshake";
 
+    /** 兑换凭证路径：用授权页产出的一次性授权码换 appKey/appSecret */
+    public static final String TOKEN_EXCHANGE_PATH = "/open-api/pet-store/token-exchange";
+
     /** 凭证无效的错误码：绒宠社说「未关联 / 已撤销 / appKey 无效」（1-013-022-011） */
     public static final int CODE_CREDENTIAL_INVALID = 1_013_022_011;
+
+    /** 授权码无效或已过期（1-013-022-020）：60 秒到期、或已被别人兑换过。重试同一个码没有意义 */
+    public static final int CODE_AUTHORIZE_CODE_INVALID = 1_013_022_020;
 
     private final PetStoreLinkProperties properties;
 
@@ -75,6 +81,96 @@ public class PetStoreApiClient {
             }
         }
         return HandshakeOutcome.unreachable(lastError);
+    }
+
+    /**
+     * 用一次性授权码换一对凭证（{@code POST /open-api/pet-store/token-exchange}）。
+     *
+     * <p>该接口是 {@code /open-api/pet-store/**} 里**唯一不走 HMAC 签名**的：此时单店系统还没有凭证，
+     * 鉴权靠授权码本身（60 秒、只能兑换一次）。所以这里不带签名头，也不需要本地已有凭证。</p>
+     *
+     * <p>不做重试：授权码是一次性的，网络抖一下就重发可能撞上「已被自己兑换」，反倒把凭证丢了；
+     * 失败就按「重新授权」处理，代价只有 60 秒。</p>
+     */
+    public ExchangeOutcome exchangeToken(String authorizeCode) {
+        if (authorizeCode == null || authorizeCode.trim().isEmpty()) {
+            return ExchangeOutcome.rejected(CODE_AUTHORIZE_CODE_INVALID, "没有填写授权码");
+        }
+        if (!properties.isConfigured()) {
+            return ExchangeOutcome.unreachable("未配置 app.pet-store-api.base-url");
+        }
+        String baseUrl = properties.normalizedBaseUrl();
+        byte[] body;
+        try {
+            body = JSON.writeValueAsString(
+                    java.util.Collections.singletonMap("code", authorizeCode.trim())).getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return ExchangeOutcome.rejected(-1, "授权码内容异常");
+        }
+
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(baseUrl + TOKEN_EXCHANGE_PATH).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(properties.getConnectTimeoutMs());
+            conn.setReadTimeout(properties.getReadTimeoutMs());
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json;charset=UTF-8");
+            conn.setRequestProperty("Accept", "application/json");
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(body);
+            }
+            int status = conn.getResponseCode();
+            String text = readBody(status >= 400 ? conn.getErrorStream() : conn.getInputStream());
+            return parseExchange(status, text);
+        } catch (SocketTimeoutException e) {
+            return ExchangeOutcome.unreachable("请求超时（" + baseUrl + "）");
+        } catch (java.io.IOException e) {
+            return ExchangeOutcome.unreachable("连接失败（" + baseUrl + "）：" + e.getMessage());
+        } catch (RuntimeException e) {
+            log.warn("兑换凭证请求异常", e);
+            return ExchangeOutcome.unreachable(e.getMessage());
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /**
+     * 解析兑换响应：
+     * <ul>
+     *     <li>{@code code=0} → 拿到凭证与门店信息；</li>
+     *     <li>{@code 1-013-022-020} → 授权码过期 / 被抢先兑换，提示重新授权；</li>
+     *     <li>其余非 0 → 服务端业务拒绝（门店不存在等），原样带出错误码与中文原因；</li>
+     *     <li>非 JSON / 5xx → 服务不可达。</li>
+     * </ul>
+     */
+    private ExchangeOutcome parseExchange(int status, String body) {
+        JsonNode root = readJson(body);
+        if (root == null) {
+            return ExchangeOutcome.unreachable("响应不是预期的 JSON（HTTP " + status + "）");
+        }
+        int code = root.path("code").asInt(Integer.MIN_VALUE);
+        String msg = root.path("msg").asText("");
+        if (code == 0) {
+            JsonNode data = root.path("data");
+            String appKey = data.path("appKey").asText("");
+            String appSecret = data.path("appSecret").asText("");
+            if (appKey.isEmpty() || appSecret.isEmpty()) {
+                return ExchangeOutcome.unreachable("绒宠社没有返回凭证");
+            }
+            return ExchangeOutcome.success(
+                    new PetStoreCredential(appKey, appSecret),
+                    data.path("storeName").asText(null),
+                    data.has("storeOrgId") ? data.get("storeOrgId").asLong() : null,
+                    data.path("tenantName").asText(null),
+                    data.path("authorizeUserName").asText(null));
+        }
+        if (code == Integer.MIN_VALUE) {
+            return ExchangeOutcome.unreachable("响应缺少错误码（HTTP " + status + "）");
+        }
+        return ExchangeOutcome.rejected(code, msg.isEmpty() ? ("HTTP " + status) : msg);
     }
 
     private HandshakeOutcome doHandshake(PetStoreCredential credential) {
@@ -185,6 +281,87 @@ public class PetStoreApiClient {
     }
 
     // ==================== 结果 ====================
+
+    /** 兑换结果：成功（带凭证与门店）/ 授权码被拒（过期或已被兑换）/ 服务不可达 */
+    public static final class ExchangeOutcome {
+
+        private final boolean success;
+        private final PetStoreCredential credential;
+        private final String storeName;
+        private final Long storeOrgId;
+        private final String tenantName;
+        private final String authorizeUserName;
+        private final int errorCode;
+        private final String message;
+
+        private ExchangeOutcome(boolean success, PetStoreCredential credential, String storeName, Long storeOrgId,
+                                String tenantName, String authorizeUserName, int errorCode, String message) {
+            this.success = success;
+            this.credential = credential;
+            this.storeName = storeName;
+            this.storeOrgId = storeOrgId;
+            this.tenantName = tenantName;
+            this.authorizeUserName = authorizeUserName;
+            this.errorCode = errorCode;
+            this.message = message;
+        }
+
+        static ExchangeOutcome success(PetStoreCredential credential, String storeName, Long storeOrgId,
+                                       String tenantName, String authorizeUserName) {
+            return new ExchangeOutcome(true, credential, storeName, storeOrgId, tenantName, authorizeUserName, 0, "");
+        }
+
+        static ExchangeOutcome rejected(int errorCode, String message) {
+            return new ExchangeOutcome(false, null, null, null, null, null, errorCode, message);
+        }
+
+        static ExchangeOutcome unreachable(String message) {
+            return new ExchangeOutcome(false, null, null, null, null, null, -1, message);
+        }
+
+        public boolean isSuccess() {
+            return success;
+        }
+
+        /** 授权码过期 / 已被兑换（含「被他人抢先授权」）——唯一需要提示「重新发起授权」的拒绝 */
+        public boolean isCodeRejected() {
+            return !success && errorCode == CODE_AUTHORIZE_CODE_INVALID;
+        }
+
+        /** 连不上绒宠社：与「码过期」区分开，提示的是检查网络/地址而不是重新授权 */
+        public boolean isUnreachable() {
+            return !success && errorCode == -1;
+        }
+
+        public PetStoreCredential getCredential() {
+            return credential;
+        }
+
+        public String getStoreName() {
+            return storeName;
+        }
+
+        public Long getStoreOrgId() {
+            return storeOrgId;
+        }
+
+        public String getTenantName() {
+            return tenantName;
+        }
+
+        public String getAuthorizeUserName() {
+            return authorizeUserName;
+        }
+
+        public int getErrorCode() {
+            return errorCode;
+        }
+
+        public String getMessage() {
+            return message;
+        }
+    }
+
 
     /** 握手结果：状态 + 对方告诉我们的门店信息 */
     public static final class HandshakeOutcome {

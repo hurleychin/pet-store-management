@@ -12,6 +12,10 @@ server:
 app:
   pet-store-api:
     base-url: ""          # 例：https://api.example.com（不带结尾斜杠）
+    # 绒宠社后台地址（授权页所在前端），例：https://admin.example.com；「去授权」会打开
+    # {authorize-page-url}/pet-store/authorize。留空时只能用「粘贴一次性授权码」路径
+    authorize-page-url: ""
+    authorize-callback-port: 8123   # 本机回跳监听起始端口（被占时顺延，与收银端口 8080 无关）
     connect-timeout-ms: 3000
     read-timeout-ms: 5000
     max-attempts: 2       # 只对「服务不可达」重试，凭证无效不重试

@@ -53,6 +53,7 @@ public class DataInitializer implements ApplicationRunner {
         migrateV13();
         migrateV14();
         migrateV15();
+        migrateV16();
         if (props.isSampleData()) {
             seedSampleData();
         }
@@ -266,6 +267,26 @@ public class DataInitializer implements ApplicationRunner {
         jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '')");
         jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '')");
         registerVersion("v1.5", "绒宠社关联：store_config 补齐凭证与关联状态默认值");
+    }
+
+    /**
+     * v1.6 迁移：门店授权（ADR-0016「关联方式：授权页」，ticket #29）。
+     *
+     * <p>同样不建新表、不加列：授权流程的会话（token、状态、拿到的一次性授权码）只活在内存里——
+     * 授权码本身 60 秒就作废，没有必要也不应该落盘；拿到凭证后的写入还是 v1.5 已经在用的那 8 个
+     * {@code store_config} 键。这—步只做两件事：把键补齐（老库可能停在更早版本）并登记版本号。</p>
+     */
+    void migrateV16() {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS schema_version(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_key', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_app_secret', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_link_state', 'UNLINKED')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_name', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_store_org_id', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_tenant_name', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_check_at', '')");
+        jdbc.execute("INSERT OR IGNORE INTO store_config(k, v) VALUES ('petstore_last_detail', '')");
+        registerVersion("v1.6", "门店授权：授权流程只在内存里，store_config 键与 v1.5 一致（无新表新列）");
     }
 
     private void registerVersion(String version, String message) {

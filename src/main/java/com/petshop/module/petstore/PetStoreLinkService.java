@@ -99,6 +99,85 @@ public class PetStoreLinkService {
     }
 
     /**
+     * 门店授权成功后写入凭证（授权页路径）。
+     *
+     * <p>与 {@link #saveCredential} 的区别：授权码兑换的响应里已经带了门店名、门店机构编号、租户名，
+     * 直接落下来就是「已连接 XX 门店」，不必再等握手；随后再握一次手作为兜底确认（握不上不影响本次
+     * 授权成功的事实——凭证确实刚发下来，只是网络一时不通，页面会显示服务不可达）。</p>
+     *
+     * <p>整对覆盖：重复授权就是换新凭证（旧 appKey 绒宠社侧已作废），本地不在新旧之间做任何合并。</p>
+     */
+    public SavedCredential saveAuthorizedCredential(PetStoreCredential credential, String storeName,
+                                                    Long storeOrgId, String tenantName, String authorizeUserName) {
+        Map<String, String> kv = new LinkedHashMap<>();
+        kv.put(K_APP_KEY, credential.getAppKey());
+        kv.put(K_APP_SECRET, credential.getAppSecret());
+        kv.put(K_STATE, PetStoreLinkState.CONNECTED.name());
+        kv.put(K_STORE_NAME, storeName == null ? "" : storeName);
+        kv.put(K_STORE_ORG_ID, storeOrgId == null ? "" : String.valueOf(storeOrgId));
+        kv.put(K_TENANT_NAME, tenantName == null ? "" : tenantName);
+        kv.put(K_LAST_CHECK_AT, LocalDateTime.now().format(TS));
+        kv.put(K_LAST_DETAIL, authorizeUserName == null ? "门店授权成功" : "门店授权成功（授权人 " + authorizeUserName + "）");
+        configService.save(kv);
+
+        SavedCredential saved = new SavedCredential(storeName, storeOrgId, tenantName);
+        // 兜底握手：只为了把「服务不可达」提前暴露出来，不改变本次授权的成功与否
+        try {
+            PetStoreApiClient.HandshakeOutcome outcome = apiClient.handshake(credential);
+            if (outcome.isConnected()) {
+                if (outcome.getStoreName() != null && !outcome.getStoreName().isEmpty()) {
+                    saved.storeName = outcome.getStoreName();
+                    kv.clear();
+                    kv.put(K_STORE_NAME, outcome.getStoreName());
+                    kv.put(K_TENANT_NAME, outcome.getTenantName() == null ? "" : outcome.getTenantName());
+                    kv.put(K_STORE_ORG_ID, outcome.getStoreOrgId() == null ? "" : String.valueOf(outcome.getStoreOrgId()));
+                    kv.put(K_LAST_DETAIL, "门店授权成功，握手已确认");
+                    configService.save(kv);
+                }
+            } else if (outcome.getState() == PetStoreLinkState.INVALID) {
+                kv.clear();
+                kv.put(K_STATE, PetStoreLinkState.INVALID.name());
+                kv.put(K_STORE_NAME, "");
+                kv.put(K_LAST_DETAIL, outcome.getDetail());
+                configService.save(kv);
+            } else {
+                kv.clear();
+                kv.put(K_LAST_DETAIL, "门店授权成功，但暂时连不上绒宠社（" + outcome.getDetail() + "）");
+                configService.save(kv);
+            }
+        } catch (RuntimeException e) {
+            log.warn("授权后握手异常（已忽略，不影响凭证已保存）：{}", e.getMessage());
+        }
+        log.info("已保存授权得到的凭证：门店 {}（appKey {}）", saved.storeName, credential.getAppKeyMasked());
+        return saved;
+    }
+
+    /** 授权写入后的门店信息（握手成功时用绒宠社回的刷新一遍） */
+    public static final class SavedCredential {
+        private String storeName;
+        private final Long storeOrgId;
+        private final String tenantName;
+
+        SavedCredential(String storeName, Long storeOrgId, String tenantName) {
+            this.storeName = storeName;
+            this.storeOrgId = storeOrgId;
+            this.tenantName = tenantName;
+        }
+
+        public String getStoreName() {
+            return storeName;
+        }
+
+        public Long getStoreOrgId() {
+            return storeOrgId;
+        }
+
+        public String getTenantName() {
+            return tenantName;
+        }
+    }
+
+    /**
      * 「测试连接」：用本地已保存的凭证再握一次手，并把结果落成页面状态。
      * 这是把「凭证无效」「服务不可达」同步到本地的唯一入口（撤销后靠它自动变为需重新授权）。
      */

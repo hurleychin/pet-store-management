@@ -15,6 +15,15 @@ public class PetStoreLinkProperties {
 
     /** 绒宠社服务地址，如 https://api.example.com；留空表示这台机器不连绒宠社 */
     private String baseUrl = "";
+    /**
+     * 绒宠社管理后台地址（授权页所在的前端），如 https://admin.example.com。
+     *
+     * <p>与 {@link #baseUrl}（API 服务）分开：授权页是前端路由，和开放接口不一定同域。留空时「去授权」
+     * 提示去改配置，二维码与粘贴入口照常可用。</p>
+     */
+    private String authorizePageUrl = "";
+    /** 本机回跳监听的起始端口（端口被占时顺延最多 10 个） */
+    private int authorizeCallbackPort = 8123;
     /** 建连超时（毫秒）：店内网络到公网，3 秒足够，再久只会让管理员以为页面卡死 */
     private int connectTimeoutMs = 3000;
     /** 读取超时（毫秒） */
@@ -36,6 +45,27 @@ public class PetStoreLinkProperties {
     public boolean isConfigured() {
         return !normalizedBaseUrl().isEmpty();
     }
+
+    /** 授权页地址 = 后台地址 + 授权页路由；后台地址没配时返回空串 */
+    public String authorizePageUrl() {
+        String url = authorizePageUrl == null ? "" : authorizePageUrl.trim();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        if (url.isEmpty()) {
+            return "";
+        }
+        return url + PetStoreAuthorizeService.AUTHORIZE_PAGE_PATH;
+    }
+
+    public boolean isAuthorizeConfigured() {
+        return !authorizePageUrl().isEmpty();
+    }
+
+    public String getAuthorizePageUrl() { return authorizePageUrl; }
+    public void setAuthorizePageUrl(String authorizePageUrl) { this.authorizePageUrl = authorizePageUrl; }
+    public int getAuthorizeCallbackPort() { return authorizeCallbackPort; }
+    public void setAuthorizeCallbackPort(int authorizeCallbackPort) { this.authorizeCallbackPort = authorizeCallbackPort; }
 
     public String getBaseUrl() { return baseUrl; }
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }

@@ -23,16 +23,22 @@ import javax.servlet.http.HttpSession;
 public class PetStoreLinkController {
 
     private final PetStoreLinkService linkService;
+    private final PetStoreAuthorizeController authorizeController;
     private final AuditService auditService;
 
-    public PetStoreLinkController(PetStoreLinkService linkService, AuditService auditService) {
+    public PetStoreLinkController(PetStoreLinkService linkService,
+                                  PetStoreAuthorizeController authorizeController,
+                                  AuditService auditService) {
         this.linkService = linkService;
+        this.authorizeController = authorizeController;
         this.auditService = auditService;
     }
 
     @GetMapping("/system/petstore")
-    public String page(Model model) {
+    public String page(Model model, HttpServletRequest request) {
         model.addAttribute("link", linkService.currentView());
+        // 「门店授权」面板：进行中的授权、授权页地址与二维码、粘贴授权码入口（ticket #29）
+        authorizeController.fill(model, request);
         return "system/petstore";
     }
 

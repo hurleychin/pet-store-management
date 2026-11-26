@@ -45,6 +45,71 @@
         </div>
       </div>
 
+      <!-- 门店授权（ADR-0016「关联方式：授权页」，ticket #29）：主路径本机回跳，降级扫码 + 粘贴授权码 -->
+      <div class="card" style="max-width:720px" id="authorizeCard">
+        <div class="card-head"><span>门店授权</span></div>
+        <div class="card-body">
+          <div class="small muted">
+            点「去授权」后在绒宠社授权页登录并选一家门店确认，本机就会自动连上，不需要手工填凭证。
+            收银一体机没有浏览器时，用手机扫下面的二维码授权，再把页面上的一次性授权码粘贴回来即可。
+          </div>
+
+          <div th:if="${!authorize.pageConfigured}" class="hint mt8" style="color:#B45309">
+            还没有配置绒宠社后台地址（<code>config/application.yml</code> 的 <code>app.pet-store-api.authorize-page-url</code>），
+            暂时打不开授权页。可以先让绒宠社运营在「门店管理 → 发起授权」生成授权码，粘贴到下面。
+          </div>
+
+          <form method="post" th:action="@{/system/petstore/authorize/start}" class="mt16"
+                onsubmit="this.querySelector('button[type=submit]').disabled=true"
+                th:if="${authorize.pageConfigured}">
+            <button class="btn lg" type="submit" id="btnStartAuthorize"><i data-lucide="external-link"></i> 去授权</button>
+          </form>
+
+          <!-- 进行中的授权：授权页链接 + 二维码 + 粘贴授权码 -->
+          <div th:if="${authorize.active}" class="mt16" id="authorizePanel" th:attr="data-token=${authorize.token}">
+            <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">
+              <div th:if="${!#strings.isEmpty(authorize.qrDataUri)}" style="text-align:center">
+                <img th:src="${authorize.qrDataUri}" alt="授权二维码" width="176" height="176"
+                     style="border:1px solid #E5E5E5;border-radius:4px;padding:8px;background:#fff">
+                <div class="small muted" style="margin-top:6px">手机扫码打开授权页</div>
+              </div>
+              <div style="flex:1;min-width:260px">
+                <div class="small muted" th:if="${!#strings.isEmpty(authorize.callbackHint)}"
+                     th:text="${authorize.callbackHint}"></div>
+                <a th:if="${!#strings.isEmpty(authorize.authorizeUrl)}" th:href="${authorize.authorizeUrl}"
+                   target="_blank" rel="noopener" class="btn mt8" id="btnOpenAuthorizePage"
+                   style="display:inline-flex;align-items:center;gap:6px;text-decoration:none">
+                  <i data-lucide="external-link"></i> 打开授权页
+                </a>
+                <div class="small muted mt8">
+                  授权完成会自动跳回本机并完成连接；如果浏览器停在了授权页，把页面上的一次性授权码复制到下面也可以。
+                </div>
+                <form method="post" th:action="@{/system/petstore/authorize/exchange}" class="mt8">
+                  <input type="hidden" name="token" th:value="${authorize.token}">
+                  <div class="field full"><label>一次性授权码（60 秒内有效）</label>
+                    <input name="code" autocomplete="off" placeholder="粘贴绒宠社授权页上的一次性授权码"></div>
+                  <div class="mt8"><button class="btn" type="submit" id="btnExchangeCode">兑换并连接</button></div>
+                </form>
+                <form method="post" th:action="@{/system/petstore/authorize/cancel}" class="mt8">
+                  <input type="hidden" name="token" th:value="${authorize.token}">
+                  <button class="btn ghost sm" type="submit" id="btnCancelAuthorize">取消授权</button>
+                </form>
+              </div>
+            </div>
+            <div class="small muted mt16" id="authorizeStatus">
+              <span th:if="${authorize.exchanging}">正在向绒宠社兑换凭证…</span>
+              <span th:unless="${authorize.exchanging}">正在等待授权页返回…（取消、关闭授权页或超时都不会改变当前关联状态）</span>
+            </div>
+          </div>
+
+          <!-- 上一次授权的结果：失败/取消只说「可以重来」，成功已经在顶部状态行里说明 -->
+          <div th:if="${authorize.failed}" class="hint mt16" style="color:#B45309" id="authorizeResult">
+            <span th:text="${#strings.isEmpty(authorize.message) ? '本次授权没有完成' : authorize.message}"></span>
+            <span>；本机仍是「未关联」，收银不受影响，可以重新点「去授权」。如果手上有新的一次性授权码，也可以直接粘贴到下面。</span>
+          </div>
+        </div>
+      </div>
+
       <!-- 手工填写（扫码授权失败时的兜底路径） -->
       <div class="card" style="max-width:720px">
         <div class="card-head"><span>手工填写凭证</span></div>
@@ -75,5 +140,43 @@
     </div>
   </div>
 </div>
+<script th:inline="javascript">
+  // 授权进行中时轮询状态：本地回跳的回调在另一个端口上发生，页面这边只能靠轮询知道结果
+  (function () {
+    var panel = document.getElementById('authorizePanel');
+    if (!panel) {
+      return;
+    }
+    var token = panel.getAttribute('data-token') || '';
+    var statusEl = document.getElementById('authorizeStatus');
+    var stopped = false;
+    function poll() {
+      if (stopped) {
+        return;
+      }
+      fetch('[[@{/system/petstore/authorize/status}]]', { headers: { 'Accept': 'application/json' } })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          if (!data || data.token !== token) {
+            // 换了一次新的授权或已取消：整页刷新一次，显示最新状态
+            stopped = true;
+            location.reload();
+            return;
+          }
+          if (data.message && statusEl) {
+            statusEl.textContent = data.message;
+          }
+          if (!data.active) {
+            stopped = true;
+            location.reload();
+            return;
+          }
+          setTimeout(poll, 1500);
+        })
+        .catch(function () { setTimeout(poll, 3000); });
+    }
+    setTimeout(poll, 800);
+  })();
+</script>
 </body>
 </html>
