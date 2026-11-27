@@ -15,9 +15,15 @@ echo   关闭此窗口即停止程序
 echo ============================================
 echo.
 
-java -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai ^
+if not exist "%SCRIPT_DIR%jdk\windows\lib\rt.jar" (
+echo 内置 Java 运行时不完整（缺 jdk\windows\lib\rt.jar）：包可能没解压全，请重新解压完整压缩包
+pause
+exit /b 1
+)
+
+"%SCRIPT_DIR%jdk\windows\bin\java.exe" -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai ^
   -jar "%SCRIPT_DIR%pet-shop.jar" ^
-  --spring.config.additional-location=file:./config/
+  --spring.config.additional-location=file:%~dp0config\application.yml
 
 echo.
 echo 程序已退出。若启动失败，请查看 logs\error.log

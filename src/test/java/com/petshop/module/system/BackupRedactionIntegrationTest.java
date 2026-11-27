@@ -99,8 +99,9 @@ class BackupRedactionIntegrationTest {
     @Test
     void testManualBackup_containsNoPlaintextCredential() throws Exception {
         // 从页面触发，验证的是店长真会走的那条路径
+        List<String> before = backupService.listBackups();
         mockMvc.perform(post("/system/backup").session(session)).andReturn();
-        Path file = latestBackup();
+        Path file = newBackupSince(before);
         assertTrue(Files.size(file) > 0, "备份文件不应为空");
 
         // 1) 字节级：整份文件里搜不到凭证原文（appKey 与 appSecret 都算凭证）
@@ -147,8 +148,7 @@ class BackupRedactionIntegrationTest {
     /** 备份目录里不留 -wal / -shm 旁文件：店里拷走的往往只有那个 .db，旁文件容易漏拷 */
     @Test
     void testBackup_leavesNoWalSidecarFiles() throws Exception {
-        backupService.manualBackup();
-        Path file = latestBackup();
+        Path file = freshBackup();
         assertFalse(Files.exists(Paths.get(file + "-wal")), "备份不应留下 -wal（否则明文可能还在里面）");
         assertFalse(Files.exists(Paths.get(file + "-shm")), "备份不应留下 -shm");
     }
@@ -161,8 +161,8 @@ class BackupRedactionIntegrationTest {
      */
     @Test
     void testRestoreRedactedBackup_showsReauthorizeAndSystemStillWorks() throws Exception {
-        backupService.manualBackup();
-        Path file = latestBackup();
+        // 取这次刚做的那份，不依赖「最新一份」：整批运行时备份目录里可能还有别的用例留下的旧文件
+        Path file = freshBackup();
 
         // 用备份文件里的值覆盖主库（等价于「恢复」这个动作对 store_config 的影响）
         String backupKey = backupValue(file, PetStoreLinkService.K_APP_KEY);
@@ -213,10 +213,23 @@ class BackupRedactionIntegrationTest {
 
     // ==================== 辅助 ====================
 
-    private Path latestBackup() throws Exception {
-        List<String> names = backupService.listBackups();
-        assertFalse(names.isEmpty(), "应该有备份文件");
-        return Paths.get("./target/backup-redact-data/backup").resolve(names.get(0));
+    /** 手动做一次备份，按返回的文件名取文件（不猜「最新一份」：目录里可能还有别的用例留下的备份） */
+    private Path freshBackup() throws Exception {
+        Path file = backupDir.resolve(backupService.manualBackup());
+        assertTrue(Files.exists(file), "手动备份应生成文件：" + file);
+        return file;
+    }
+
+    private final Path backupDir = Paths.get("./target/backup-redact-data/backup");
+
+    /** 页面触发备份拿不到文件名：取「备份前没有、现在最新的那份」 */
+    private Path newBackupSince(List<String> before) {
+        for (String name : backupService.listBackups()) {
+            if (!before.contains(name)) {
+                return backupDir.resolve(name);
+            }
+        }
+        throw new AssertionError("页面点备份后应多出一份新备份，备份前：" + before);
     }
 
     private static String jdbcUrl(Path file) {

@@ -79,7 +79,7 @@ mvn clean package -DskipTests
 ```
 pet-shop_{version}_Bin/
 ├── jdk/windows | linux-x64 | linux-arm64   # 内置 JRE 8，解压即用
-├── config/application.yml                  # 外置配置（端口/默认管理员密码等）
+├── config/application.yml                  # 外置配置：整套配置源（端口、数据目录、管理员密码、绒宠社地址）
 ├── pet-shop.jar                            # 可执行主程序
 ├── start.bat / start.sh / stop.sh          # 启停脚本（Linux 自动识别架构）
 └── 使用说明.txt
@@ -92,8 +92,10 @@ pet-shop_{version}_Bin/
 绒宠社关联是 v1.3 起新增的能力，**旧版没有关联入口，要关联的门店必须用本版或更新的部署包**。
 
 1. 先停服务（`stop.sh` / 关闭窗口），把整个 `data/` 目录整份复制走做一份保险（复制，不要只拷 `pet.db`：升级前先有一份完整备份）。
-2. 解压新版 zip，把**旧的 `config/application.yml` 与整个 `data/` 目录拷回新目录**（`pet.db` 与 `data/backup/` 一起带上）。
-3. 在 `config/application.yml` 里补上绒宠社地址（不关联的门店留空即可）：
+2. 解压新版 zip，把整个 `data/` 目录拷回新目录（`pet.db` 与 `data/backup/` 一起带上）。
+3. **用新版自带的 `config/application.yml`**，只把旧文件里你改过的值（端口、默认管理员密码等）誊过去。
+   启动参数 `--spring.config.additional-location` 只认 `config/application.yml` 这一份，jar 里那份不再生效——
+   旧版文件里没有 `app.data-dir` 这类项，直接拷回去会让数据目录掉回框架默认值。然后补上绒宠社地址（不关联的门店留空即可）：
 
    ```yaml
    app:
@@ -105,7 +107,7 @@ pet-shop_{version}_Bin/
 
    没填 `authorize-page-url` 时「去授权」不可用，只能用「粘贴一次性授权码」路径；
    店内防火墙如果只放行固定端口，`authorize-callback-port` 要按实际放行的端口填。
-4. 启动：首次启动会自动跑数据库迁移（`schema_version` 升到 v1.7），存量数据与账目不受影响。
+4. 启动：首次启动会自动跑数据库迁移（`schema_version` 升到 v1.8），存量数据与账目不受影响。
 5. 打开「系统设置 → 绒宠社关联」→「去授权」，在绒宠社授权页选门店确认即可。
 
 回退到旧版：把 `data/` 与 `config/` 拷回旧目录即可。旧版不认识 `store_config` 里的 `petstore_*` 参数与新表，
@@ -115,7 +117,7 @@ pet-shop_{version}_Bin/
 
 ```
 assembly/                                       打包原料：三平台内置 JRE + 启停脚本 + assembly.xml
-config/application.yml                          外置配置（端口等）
+config/application.yml                          外置配置（整套配置源：端口、数据目录、绒宠社地址）
 data/pet.db · data/backup/                      数据与备份
 logs/                                           按天滚动日志（30 天）
 doc/                                            需求规格 / 设计说明书 v1.0–v1.2 / schema.sql / Design.md

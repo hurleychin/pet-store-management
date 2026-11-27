@@ -1,15 +1,39 @@
+# 外置配置：解压后直接改这里，不用重新打包。
+#
+# ★ 本文件是**整套**配置源：start.sh / start.bat 用 --spring.config.additional-location 指向它，
+#   它的优先级最高且覆盖整个 app 段——jar 里 application.yml 的 app.* 不再生效。
+#   所以 app 下每一项都必须在这里出现（data-dir、default-admin-password 漏了就会掉回框架默认值）。
+#
+# 升级替换 jar 时保留本文件；换机恢复时把 data/ 一并拷回。
+
 server:
   port: 8080
   servlet:
     session:
       timeout: 8h
+    encoding:
+      charset: UTF-8
+      force: true
 
-# 门店可自行修改端口：改上面的 port，然后重启程序
-# 数据目录固定在程序目录下的 data/，日志在 logs/
+spring:
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
 
-# 绒宠社开放接口（部署环境参数，见 ADR-0016）
-# 换了绒宠社环境（测试/生产）只改这里，不动 data/；留空表示这台机器不连绒宠社。
 app:
+  # 数据目录（相对程序目录的 ./data）；备份在 data/backup，日志在 logs/
+  data-dir: ./data
+  backup-dir: ./data/backup
+  backup-keep: 7
+  # 营业日切点：每天这个钟点之前算前一个营业日
+  business-day-cutoff-hour: 4
+  # 生产部署请通过环境变量 APP_DEFAULT_ADMIN_PASSWORD 覆盖，不要沿用默认值
+  default-admin-password: "${APP_DEFAULT_ADMIN_PASSWORD:123456}"
+  # 演示/验收环境取消注释：库为空时首次启动灌入示例数据（正式门店不要开）
+  # sample-data: true
+
+  # ---- 绒宠社开放接口（部署环境参数，见 ADR-0016）----
+  # 换了绒宠社环境（测试/生产）只改这里，不动 data/；留空表示这台机器不连绒宠社。
   pet-store-api:
     base-url: ""          # 例：https://api.example.com（不带结尾斜杠）
     # 绒宠社后台地址（授权页所在前端），例：https://admin.example.com；「去授权」会打开

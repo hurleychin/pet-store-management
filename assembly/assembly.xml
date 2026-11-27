@@ -9,21 +9,23 @@
     <baseDirectory>pet-shop_${project.version}_Bin</baseDirectory>
 
     <fileSets>
-        <!-- 内置 JDK：Windows x64 / Linux x64 / Linux ARM64，解压即用，无需安装 Java -->
+        <!-- 内置 JRE 8（Eclipse Temurin，完整 JRE 包，含 rt.jar/charsets.jar/ext——缺了连 JVM 都起不来）：
+             Windows x64 / Linux x64 / Linux ARM64，解压即用，无需安装 Java。
+             换版本就整目录替换同名目录，同步改这里的版本号与 bin/start.sh 里的校验 -->
         <fileSet>
-            <directory>assembly/OpenJDK8U-jdk_x64_windows_hotspot_8u492b09/jre</directory>
+            <directory>assembly/OpenJDK8U-jre_x64_windows_hotspot_8u512b09</directory>
             <outputDirectory>jdk/windows</outputDirectory>
         </fileSet>
 
         <fileSet>
-            <directory>assembly/OpenJDK8U-jdk_x64_linux_hotspot_8u392b08/jdk8u392-b08/jre</directory>
+            <directory>assembly/OpenJDK8U-jre_x64_linux_hotspot_8u514b01</directory>
             <outputDirectory>jdk/linux-x64</outputDirectory>
             <fileMode>0755</fileMode>
             <directoryMode>0755</directoryMode>
         </fileSet>
 
         <fileSet>
-            <directory>assembly/OpenJDK8U-jdk_aarch64_linux_hotspot_8u392b08/jdk8u392-b08/jre</directory>
+            <directory>assembly/OpenJDK8U-jre_aarch64_linux_hotspot_8u514b01</directory>
             <outputDirectory>jdk/linux-arm64</outputDirectory>
             <fileMode>0755</fileMode>
             <directoryMode>0755</directoryMode>
@@ -49,9 +51,10 @@
             <fileMode>0755</fileMode>
         </fileSet>
 
-        <!-- 外置配置：解压后可直接改 config/application.yml -->
+        <!-- 外置配置：解压后可直接改 config/application.yml。
+             取自仓库根 config/（整套配置源，含 app.* 与绒宠社地址）；src/main/resources 里那份是 jar 内默认值，两者分工不同 -->
         <fileSet>
-            <directory>src/main/resources</directory>
+            <directory>config</directory>
             <outputDirectory>config</outputDirectory>
             <includes>
                 <include>application.yml</include>

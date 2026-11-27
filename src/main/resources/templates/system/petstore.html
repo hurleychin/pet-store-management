@@ -22,7 +22,7 @@
           <!-- 撤销后（需重新授权）：告诉店长丢的是哪家店，以及怎么回来 -->
           <div class="small muted mt8" th:if="${!link.connected and !#strings.isEmpty(link.lastStoreName)}" id="linkLastStore"
                th:text="'上次连接的门店：' + ${link.lastStoreName}"></div>
-          <div class="small muted mt8" th:unless="${link.connected}" th:text="${link.state.hint}"></div>
+          <div class="small muted mt8" th:unless="${link.connected}" th:text="${link.hint}"></div>
           <div class="small muted mt8"
                th:if="${!#strings.isEmpty(link.lastCheckAt)}"
                th:text="'上次连接检查：' + ${link.lastCheckAt} + (${#strings.isEmpty(link.lastDetail)} ? '' : '（' + ${link.lastDetail} + '）')"></div>

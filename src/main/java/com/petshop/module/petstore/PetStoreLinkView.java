@@ -40,6 +40,17 @@ public class PetStoreLinkView {
         return state.getLabel();
     }
 
+    /**
+     * 页面状态行下面那句话：恢复脱敏备份时要说清「凭证已不在、点去授权就能回来」，
+     * 不能沿用「绒宠社已撤销了本机关联」——那不是撤销，店长会去找运营对质。
+     */
+    public String getHint() {
+        if (isRedactedRestore()) {
+            return "本机凭证已不在（备份里不含凭证，已脱敏），请重新授权。登录、收银、开卡、核销、寄养都照常";
+        }
+        return state.getHint();
+    }
+
     public boolean isConnected() {
         return state == PetStoreLinkState.CONNECTED;
     }
