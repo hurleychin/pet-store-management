@@ -1,0 +1,4 @@
+# 内置 JRE 里的纯文本文件按原样保存，不做换行转换（Windows JRE 的 classlist、meta-index 是 CRLF）
+# 注意：模式里的 * 不跨目录，要写成 assembly/OpenJDK8U-jre_*/** 才覆盖到子目录里的文件
+assembly/OpenJDK8U-jre_*/** -text
+assembly/bin/start.bat -text
